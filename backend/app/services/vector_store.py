@@ -26,9 +26,6 @@ from app.core.config import settings
 def _get_embedder():
     from fastembed import TextEmbedding
 
-    # fastembed's naming mirrors the original HF repo id, so this stays
-    # in sync with settings.EMBEDDING_MODEL ("all-MiniLM-L6-v2") without
-    # needing a separate config value.
     return TextEmbedding(model_name=f"sentence-transformers/{settings.EMBEDDING_MODEL}")
 
 
@@ -78,25 +75,39 @@ def get_or_create_collection(book_id: str):
     )
 
 
+INDEX_BATCH_SIZE = 64  # chunks embedded/added per collection.add() call
+
+
 def index_chunks(
     book_id: str,
     chunks: list[str],
     character_names: dict[str, list[str]],
 ) -> None:
-    """character_names: {character_id: [name, alias1, alias2, ...]}"""
+    """character_names: {character_id: [name, alias1, alias2, ...]}
+
+    Indexed in small batches rather than all at once - a full novel can be
+    thousands of chunks, and embedding + adding them in a single batch
+    holds the whole book's text and embeddings in memory simultaneously.
+    On memory-constrained hosts (e.g. Render's 512MB tier) that single
+    giant batch is enough to get the process OOM-killed. Batching keeps
+    peak memory bounded regardless of book length.
+    """
     collection = get_or_create_collection(book_id)
 
-    ids = [f"{book_id}_chunk_{i}" for i in range(len(chunks))]
-    metadatas = []
-    for i, chunk in enumerate(chunks):
-        lower_chunk = chunk.lower()
-        meta = {"chunk_index": i}
-        for char_id, names in character_names.items():
-            mentioned = any(name.lower() in lower_chunk for name in names if name)
-            meta[f"mentions_{char_id}"] = mentioned
-        metadatas.append(meta)
+    for batch_start in range(0, len(chunks), INDEX_BATCH_SIZE):
+        batch_chunks = chunks[batch_start : batch_start + INDEX_BATCH_SIZE]
 
-    collection.add(ids=ids, documents=chunks, metadatas=metadatas)
+        ids = [f"{book_id}_chunk_{batch_start + i}" for i in range(len(batch_chunks))]
+        metadatas = []
+        for i, chunk in enumerate(batch_chunks):
+            lower_chunk = chunk.lower()
+            meta = {"chunk_index": batch_start + i}
+            for char_id, names in character_names.items():
+                mentioned = any(name.lower() in lower_chunk for name in names if name)
+                meta[f"mentions_{char_id}"] = mentioned
+            metadatas.append(meta)
+
+        collection.add(ids=ids, documents=batch_chunks, metadatas=metadatas)
 
 
 def query_for_character(
