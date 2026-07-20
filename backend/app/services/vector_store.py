@@ -6,10 +6,13 @@ Each chunk is tagged with a boolean metadata flag per character
 given character can prefer chunks that actually mention them, falling
 back to plain semantic similarity if that filter returns too little.
 
-Embeddings: sentence-transformers (local, free, no extra API calls needed
-beyond Groq for the LLM itself). Imported lazily so the rest of the API
-can still boot/be explored in environments where the model isn't
-downloaded yet.
+Embeddings: fastembed (local, free, no extra API calls needed beyond Groq
+for the LLM itself). fastembed runs the same MiniLM model via ONNX
+Runtime instead of PyTorch, which avoids pulling in torch as a
+dependency - that alone saves several hundred MB of RAM, which matters
+on memory-constrained hosts (e.g. Render's 512MB free/starter tier).
+Imported lazily so the rest of the API can still boot/be explored in
+environments where the model isn't downloaded yet.
 """
 from functools import lru_cache
 
@@ -21,17 +24,25 @@ from app.core.config import settings
 
 @lru_cache
 def _get_embedder():
-    from sentence_transformers import SentenceTransformer
+    from fastembed import TextEmbedding
 
-    return SentenceTransformer(settings.EMBEDDING_MODEL)
+    # fastembed's naming mirrors the original HF repo id, so this stays
+    # in sync with settings.EMBEDDING_MODEL ("all-MiniLM-L6-v2") without
+    # needing a separate config value.
+    return TextEmbedding(model_name=f"sentence-transformers/{settings.EMBEDDING_MODEL}")
 
 
 class SentenceTransformerEmbeddingFunction(EmbeddingFunction[Documents]):
-    """Adapts sentence-transformers to Chroma's EmbeddingFunction interface."""
+    """Adapts fastembed to Chroma's EmbeddingFunction interface.
+
+    Name kept as-is (rather than renamed to e.g. FastEmbedEmbeddingFunction)
+    since Chroma persists this name in existing collection metadata -
+    renaming it would make previously-indexed collections unloadable.
+    """
 
     def __call__(self, input: Documents) -> Embeddings:
         model = _get_embedder()
-        return model.encode(list(input), convert_to_numpy=True).tolist()
+        return [vec.tolist() for vec in model.embed(list(input))]
 
     @staticmethod
     def name() -> str:
