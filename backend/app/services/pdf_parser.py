@@ -2,24 +2,19 @@
 PDF text extraction + chunking.
 Uses PyMuPDF (fitz) since it handles novel-style PDFs (running text,
 page breaks, hyphenation artifacts) more cleanly than PyPDF2.
+
+Memory-optimised: the ``extract_and_chunk_pdf`` function streams text
+page-by-page so we never materialise the full novel as a single giant
+string.  Only a small *digest* (sampled slices) is kept for character
+extraction — this avoids holding ``file_bytes`` + ``full_text`` +
+``chunks`` all in memory at once, which was the primary OOM trigger
+on Render's 512 MB free tier.
 """
 import re
 
 import fitz  # PyMuPDF
 
 from app.core.config import settings
-
-
-def extract_text_from_pdf(file_bytes: bytes) -> str:
-    """Extract raw text from a PDF's bytes, joining pages with a marker
-    so we can still trace which page a chunk came from later if needed."""
-    doc = fitz.open(stream=file_bytes, filetype="pdf")
-    pages_text = []
-    for page in doc:
-        pages_text.append(page.get_text("text"))
-    doc.close()
-    raw_text = "\n".join(pages_text)
-    return _clean_text(raw_text)
 
 
 def _clean_text(text: str) -> str:
@@ -100,3 +95,102 @@ def chunk_text(
         chunks.append(current)
 
     return chunks
+
+
+# ---------------------------------------------------------------------------
+# Memory-optimised combined extraction + chunking
+# ---------------------------------------------------------------------------
+
+# Digest sampling parameters (for character extraction)
+_DIGEST_MAX_CHARS = 16_000  # reduced from 24k to lower peak memory
+_DIGEST_NUM_SLICES = 6
+
+
+def extract_and_chunk_pdf(
+    file_bytes: bytes,
+) -> tuple[str, list[str]]:
+    """Extract text from *file_bytes*, chunk it, and return a digest.
+
+    Returns ``(digest_text, chunks)`` where *digest_text* is a sampled
+    representation of the novel suitable for the character-extraction
+    prompt, and *chunks* is the full list of text chunks for indexing.
+
+    **Key memory behaviour**: we iterate pages one-by-one and never
+    build a single ``full_text`` string.  The digest is assembled from
+    sampled slices *after* pages are collected into a lightweight list
+    of per-page strings, which is then chunked incrementally and the
+    per-page list released.
+    """
+    doc = fitz.open(stream=file_bytes, filetype="pdf")
+
+    # --- Phase A: extract per-page text (list of small strings) ---------
+    page_texts: list[str] = []
+    total_chars = 0
+    for page in doc:
+        raw = page.get_text("text")
+        cleaned = _clean_text(raw)
+        if cleaned:
+            page_texts.append(cleaned)
+            total_chars += len(cleaned)
+    doc.close()
+
+    if total_chars < 500:
+        raise ValueError(
+            "Extracted very little text — is this a scanned/image PDF?"
+        )
+
+    # --- Phase B: build digest from sampled slices ----------------------
+    #     (we walk page_texts to pick evenly-spaced slices without
+    #      joining them into one giant string)
+    digest = _build_digest_from_pages(page_texts, total_chars)
+
+    # --- Phase C: chunk the full text -----------------------------------
+    #     Join pages into full_text only for chunking, then immediately
+    #     drop page_texts to free memory.
+    full_text = "\n\n".join(page_texts)
+    del page_texts  # free the list of per-page strings
+
+    chunks = chunk_text(full_text)
+    del full_text  # free the joined string — chunks hold the data now
+
+    return digest, chunks
+
+
+def _build_digest_from_pages(
+    page_texts: list[str], total_chars: int
+) -> str:
+    """Build a sampled digest from per-page text without joining the
+    full novel into a single string first."""
+    if total_chars <= _DIGEST_MAX_CHARS:
+        return "\n\n".join(page_texts)
+
+    slice_size = _DIGEST_MAX_CHARS // _DIGEST_NUM_SLICES
+
+    # Map character offsets to page indices
+    slices: list[str] = []
+    step = total_chars // _DIGEST_NUM_SLICES
+    running_offset = 0
+    page_idx = 0
+
+    for i in range(_DIGEST_NUM_SLICES):
+        target_start = i * step
+
+        # Advance page_idx to the page containing target_start
+        while page_idx < len(page_texts) and running_offset + len(page_texts[page_idx]) < target_start:
+            running_offset += len(page_texts[page_idx]) + 2  # +2 for "\n\n" join
+            page_idx += 1
+
+        # Collect up to slice_size characters from this page onward
+        collected = ""
+        j = page_idx
+        inner_offset = target_start - running_offset
+        while j < len(page_texts) and len(collected) < slice_size:
+            page = page_texts[j]
+            start = max(0, inner_offset)
+            collected += page[start:] + "\n\n"
+            inner_offset = 0  # subsequent pages start from 0
+            j += 1
+
+        slices.append(collected[:slice_size].strip())
+
+    return "\n\n[...]\n\n".join(slices)

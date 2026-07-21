@@ -1,10 +1,13 @@
 """
-Extracts structured character profiles from a novel's full text using Groq.
+Extracts structured character profiles from a novel's digest using Groq.
 
-We can't send an entire novel in one prompt (context + cost), so we build a
-"digest" by sampling evenly-spaced slices across the whole book. This keeps
-characters from the middle/end of the plot visible to the model, not just
-the opening chapters.
+We can't send an entire novel in one prompt (context + cost), so the caller
+(upload.py) provides a pre-built *digest* — evenly-sampled slices across
+the book — assembled during PDF extraction so we never have to hold the
+full novel text again at this stage.
+
+The previous ``extract_characters(full_text)`` entry point is kept for
+backward compatibility but delegates to the new digest-based function.
 """
 import json
 import re
@@ -12,7 +15,9 @@ import re
 from app.core.config import settings
 from app.services.groq_client import chat_completion
 
-MAX_DIGEST_CHARS = 24_000  # keeps us comfortably within the free tier TPM rate limit of 12,000
+# Digest size reduced from 24k -> 16k to lower peak memory.
+# 6 slices × ~2,700 chars each still covers the full arc of a book.
+MAX_DIGEST_CHARS = 16_000
 NUM_SAMPLE_SLICES = 6
 
 EXTRACTION_SYSTEM_PROMPT = """You are a literary analyst. You read excerpts \
@@ -45,7 +50,13 @@ characters or facts not supported by the text."""
 
 def _build_digest(full_text: str) -> str:
     """Sample evenly spaced slices across the whole book so late-appearing
-    characters and late-revealed backstory aren't missed."""
+    characters and late-revealed backstory aren't missed.
+
+    .. deprecated::
+        Prefer passing a pre-built digest from ``pdf_parser.extract_and_chunk_pdf``
+        to ``extract_characters_from_digest`` instead — that avoids holding
+        ``full_text`` in memory at this stage.
+    """
     if len(full_text) <= MAX_DIGEST_CHARS:
         return full_text
 
@@ -67,11 +78,9 @@ def _slugify(name: str) -> str:
     return slug or "character"
 
 
-def extract_characters(full_text: str) -> tuple[str, list[dict]]:
-    """Returns (title_guess, list of character profile dicts matching
-    app.models.schemas.CharacterProfile)."""
-    digest = _build_digest(full_text)
-
+def _extract_from_digest(digest: str) -> tuple[str, list[dict]]:
+    """Core extraction logic — takes a digest string and returns
+    (title_guess, list of character profile dicts)."""
     system_prompt = EXTRACTION_SYSTEM_PROMPT.replace(
         "__MAX_CHARACTERS__", str(settings.MAX_CHARACTERS_TO_EXTRACT)
     )
@@ -81,7 +90,7 @@ def extract_characters(full_text: str) -> tuple[str, list[dict]]:
         system_prompt=system_prompt,
         user_prompt=user_prompt,
         temperature=0.3,
-        max_tokens=1800,  # reduced to avoid exceeding TPM limits (total input + output)
+        max_tokens=1800,
         json_mode=True,
     )
 
@@ -109,3 +118,20 @@ def extract_characters(full_text: str) -> tuple[str, list[dict]]:
         c["id"] = slug
 
     return title_guess, characters
+
+
+def extract_characters_from_digest(digest: str) -> tuple[str, list[dict]]:
+    """Primary entry point — accepts a pre-built digest string from
+    ``pdf_parser.extract_and_chunk_pdf`` so the full novel text is never
+    held in memory at this stage."""
+    return _extract_from_digest(digest)
+
+
+def extract_characters(full_text: str) -> tuple[str, list[dict]]:
+    """Legacy entry point — builds the digest from full_text.
+
+    Kept for backward compatibility (tests, scripts) but the upload
+    router should prefer ``extract_characters_from_digest``.
+    """
+    digest = _build_digest(full_text)
+    return _extract_from_digest(digest)

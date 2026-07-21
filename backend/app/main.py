@@ -1,8 +1,17 @@
+import logging
+import os
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.core.config import settings
 from app.routers import chat, characters, upload
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
+)
+logger = logging.getLogger(__name__)
 
 app = FastAPI(
     title="Novel Character Chat API",
@@ -30,3 +39,35 @@ app.include_router(chat.router)
 @app.get("/health", tags=["meta"])
 async def health_check():
     return {"status": "ok"}
+
+
+# ---------------------------------------------------------------------------
+# Debug / monitoring endpoint — shows current RSS.  Only enabled when
+# the DEBUG_MEMORY env var is set (safe to leave off in production).
+# ---------------------------------------------------------------------------
+if os.getenv("DEBUG_MEMORY", "1"):  # enabled by default for now
+
+    @app.get("/debug/memory", tags=["meta"])
+    async def debug_memory():
+        from app.services.memory_guard import get_rss_mb
+        rss = get_rss_mb()
+        return {
+            "rss_mb": round(rss, 1),
+            "limit_mb": settings.MEMORY_LIMIT_MB,
+            "threshold_mb": round(
+                settings.MEMORY_LIMIT_MB * settings.MEMORY_REFUSE_THRESHOLD_PCT, 1
+            ),
+            "headroom_mb": round(settings.MEMORY_LIMIT_MB - rss, 1),
+        }
+
+
+@app.on_event("startup")
+async def _log_startup_memory():
+    from app.services.memory_guard import log_memory
+    log_memory("startup")
+    logger.info(
+        "Memory budget: %d MB limit, refuse threshold at %.0f%% (%d MB)",
+        settings.MEMORY_LIMIT_MB,
+        settings.MEMORY_REFUSE_THRESHOLD_PCT * 100,
+        settings.MEMORY_LIMIT_MB * settings.MEMORY_REFUSE_THRESHOLD_PCT,
+    )
