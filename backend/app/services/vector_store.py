@@ -70,13 +70,13 @@ class SentenceTransformerEmbeddingFunction:
         model = _get_embedder()
         return [vec.tolist() for vec in model.embed(list(input))]
 
-    def embed_documents(self, documents: list[str]) -> list[list[float]]:
+    def embed_documents(self, input: list[str]) -> list[list[float]]:
         """Embed a batch of documents — called by ChromaDB on collection.add()."""
-        return self.__call__(documents)
+        return self.__call__(input)
 
-    def embed_query(self, query: str) -> list[float]:
+    def embed_query(self, input: str) -> list[float]:
         """Embed a single query — called by ChromaDB on collection.query()."""
-        return self.__call__([query])[0]
+        return self.__call__([input])[0]
 
     @staticmethod
     def name() -> str:
