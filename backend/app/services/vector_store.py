@@ -58,11 +58,25 @@ class SentenceTransformerEmbeddingFunction:
     Name kept as-is (rather than renamed to e.g. FastEmbedEmbeddingFunction)
     since Chroma persists this name in existing collection metadata -
     renaming it would make previously-indexed collections unloadable.
+
+    Because chromadb is lazy-imported, we don't inherit from
+    ``EmbeddingFunction[Documents]`` at class-definition time.  Instead we
+    implement the full duck-type interface that ChromaDB expects:
+    ``__call__``, ``embed_query``, ``embed_documents``, ``name``,
+    ``get_config``, and ``build_from_config``.
     """
 
     def __call__(self, input):
         model = _get_embedder()
         return [vec.tolist() for vec in model.embed(list(input))]
+
+    def embed_documents(self, documents: list[str]) -> list[list[float]]:
+        """Embed a batch of documents — called by ChromaDB on collection.add()."""
+        return self.__call__(documents)
+
+    def embed_query(self, query: str) -> list[float]:
+        """Embed a single query — called by ChromaDB on collection.query()."""
+        return self.__call__([query])[0]
 
     @staticmethod
     def name() -> str:
