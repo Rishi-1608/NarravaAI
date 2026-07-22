@@ -1,0 +1,6 @@
+.ink-underline path {
+  stroke-dasharray: 400;
+  stroke-dashoffset: 400;
+  animation: drawStroke 900ms var(--ease-out) forwards;
+  animation-delay: var(--ink-delay, 0ms);
+}

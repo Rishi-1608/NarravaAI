@@ -1,0 +1,33 @@
+.connection-banner {
+  position: sticky;
+  top: 0;
+  z-index: 200;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+  background: var(--danger-100);
+  border-bottom: 1px solid rgba(225, 72, 61, 0.25);
+  color: var(--danger-500);
+  font-size: 13px;
+}
+
+.connection-banner p { flex: 1; color: inherit; line-height: 1.4; }
+.connection-banner code {
+  background: rgba(225, 72, 61, 0.12);
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+
+.connection-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--danger-500);
+  flex-shrink: 0;
+  animation: pulseGlow 1.6s ease-in-out infinite;
+}
+
+@media (max-width: 640px) {
+  .connection-banner { flex-wrap: wrap; }
+}

@@ -1,0 +1,94 @@
+.cmdk-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: var(--overlay-scrim);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12vh var(--space-4) var(--space-4);
+}
+
+.cmdk-panel {
+  width: min(560px, 100%);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  max-height: 70vh;
+}
+
+.cmdk-input-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-5);
+  border-bottom: 1px solid var(--border);
+}
+
+.cmdk-glyph { color: var(--signal-500); font-size: 16px; }
+
+.cmdk-input-row input {
+  flex: 1;
+  background: none;
+  border: none;
+  font-size: 15px;
+  color: var(--ink-900);
+}
+.cmdk-input-row input::placeholder { color: var(--ink-300); }
+.cmdk-input-row input:focus { outline: none; }
+
+.cmdk-input-row kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-500);
+  background: var(--bg-sunken);
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+
+.cmdk-list {
+  overflow-y: auto;
+  padding: var(--space-2);
+}
+
+.cmdk-group-label {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--ink-300);
+  padding: var(--space-2) var(--space-3) 4px;
+}
+
+.cmdk-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  text-align: left;
+  font-size: 13.5px;
+  color: var(--ink-700);
+  transition: background var(--dur-fast), color var(--dur-fast);
+}
+
+.cmdk-item-icon { width: 18px; display: inline-flex; justify-content: center; color: var(--ink-300); }
+
+.cmdk-item.is-active {
+  background: var(--signal-100);
+  color: var(--signal-600);
+}
+.cmdk-item.is-active .cmdk-item-icon { color: var(--signal-500); }
+
+.cmdk-item-label { flex: 1; }
+.cmdk-item-hint { font-size: 11px; color: var(--ink-300); }
+
+.cmdk-empty {
+  padding: var(--space-6);
+  text-align: center;
+  color: var(--ink-300);
+  font-size: 13px;
+}

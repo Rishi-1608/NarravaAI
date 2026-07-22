@@ -45,6 +45,13 @@ def check_memory_budget() -> tuple[bool, float]:
     ``is_ok`` is False when RSS exceeds the configured refuse threshold,
     meaning the caller should reject the incoming request to avoid OOM.
     """
+    if not settings.ENABLE_MEMORY_GUARD:
+        return True, get_rss_mb()
+
+    # Force garbage collection to reclaim unused memory before checking RSS
+    import gc
+    gc.collect()
+
     rss = get_rss_mb()
     threshold = settings.MEMORY_LIMIT_MB * settings.MEMORY_REFUSE_THRESHOLD_PCT
     ok = rss < threshold

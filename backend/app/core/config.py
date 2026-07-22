@@ -31,7 +31,8 @@ class Settings(BaseSettings):
     MAX_CHAT_MESSAGES_PER_CHARACTER: int = 20  # ring-buffer per character
     INDEX_BATCH_SIZE: int = 32              # chunks embedded per batch (down from 64)
     MEMORY_LIMIT_MB: int = 512              # hard ceiling (Render free tier)
-    MEMORY_REFUSE_THRESHOLD_PCT: float = 0.80  # refuse new uploads above this %
+    MEMORY_REFUSE_THRESHOLD_PCT: float = 0.95  # refuse only at 95% of limit
+    ENABLE_MEMORY_GUARD: bool = os.getenv("RENDER") is not None or os.getenv("ENABLE_MEMORY_GUARD") == "true"
 
     # Origins allowed in local dev by default (Vite dev server).
     # Anything in the EXTRA_ALLOWED_ORIGINS env var (comma-separated) is

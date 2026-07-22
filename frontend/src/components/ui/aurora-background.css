@@ -1,0 +1,57 @@
+.aurora {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.aurora-blob {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(64px);
+  opacity: 0.5;
+  will-change: transform;
+  transform: translate3d(var(--px, 0), var(--py, 0), 0);
+  transition: transform 400ms var(--ease-out);
+  animation: auroraDrift 22s ease-in-out infinite;
+}
+
+[data-theme="dark"] .aurora-blob { opacity: 0.32; }
+
+.aurora-blob-signal {
+  width: 46vw; height: 46vw;
+  max-width: 640px; max-height: 640px;
+  top: -14%; left: -10%;
+  background: radial-gradient(circle, var(--signal-500), transparent 70%);
+}
+
+.aurora-blob-amber {
+  width: 34vw; height: 34vw;
+  max-width: 480px; max-height: 480px;
+  bottom: -12%; right: -6%;
+  background: radial-gradient(circle, var(--amber-500), transparent 70%);
+  animation-duration: 26s;
+  animation-delay: -8s;
+}
+
+.aurora-blob-soft {
+  width: 30vw; height: 30vw;
+  max-width: 420px; max-height: 420px;
+  top: 30%; right: 18%;
+  background: radial-gradient(circle, var(--signal-300), transparent 72%);
+  opacity: 0.28;
+  animation-duration: 30s;
+  animation-delay: -14s;
+}
+[data-theme="dark"] .aurora-blob-soft { opacity: 0.18; }
+
+.aurora-grain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+.aurora-compact .aurora-blob { opacity: 0.28; }
+[data-theme="dark"] .aurora-compact .aurora-blob { opacity: 0.18; }

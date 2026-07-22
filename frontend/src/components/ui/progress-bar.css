@@ -1,0 +1,27 @@
+.progress-track {
+  position: relative;
+  width: 100%;
+  height: 6px;
+  border-radius: var(--radius-full);
+  background: var(--bg-sunken);
+  overflow: hidden;
+}
+
+.progress-fill {
+  height: 100%;
+  border-radius: var(--radius-full);
+  background: linear-gradient(90deg, var(--signal-500), var(--amber-500));
+  transition: width 320ms var(--ease-out);
+}
+
+.progress-fill.is-indeterminate {
+  width: 40% !important;
+  background-image: linear-gradient(90deg, var(--signal-500), var(--amber-500));
+  background-size: 200% 100%;
+  animation: gradientPan 1.4s ease-in-out infinite, slideIndeterminate 1.3s ease-in-out infinite;
+}
+
+@keyframes slideIndeterminate {
+  0% { transform: translateX(-110%); }
+  100% { transform: translateX(260%); }
+}

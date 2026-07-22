@@ -1,0 +1,54 @@
+.theme-toggle {
+  padding: 0;
+  border-radius: var(--radius-full);
+}
+
+.theme-toggle-track {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 52px;
+  height: 28px;
+  padding: 3px;
+  border-radius: var(--radius-full);
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  transition: background var(--dur-med) var(--ease-out);
+}
+
+.theme-toggle-thumb {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: linear-gradient(155deg, var(--signal-500), var(--signal-600));
+  box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+  transition: transform var(--dur-med) var(--ease-out);
+  color: white;
+}
+
+.theme-toggle-track.dark .theme-toggle-thumb {
+  transform: translateX(24px);
+  background: linear-gradient(155deg, #2b2d42, #171927);
+}
+
+.icon-sun, .icon-moon {
+  position: absolute;
+  inset: 3px;
+  width: 14px; height: 14px;
+  transition: opacity var(--dur-fast) var(--ease-out), transform var(--dur-med) var(--ease-out);
+}
+
+.icon-moon { opacity: 0; transform: rotate(-40deg) scale(0.6); }
+.icon-sun { opacity: 1; transform: rotate(0) scale(1); }
+
+.theme-toggle-track.dark .icon-sun { opacity: 0; transform: rotate(40deg) scale(0.6); }
+.theme-toggle-track.dark .icon-moon { opacity: 1; transform: rotate(0) scale(1); }
+
+.theme-toggle:hover .theme-toggle-thumb { filter: brightness(1.08); }
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}

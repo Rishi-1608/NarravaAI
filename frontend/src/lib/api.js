@@ -1,5 +1,7 @@
 // Thin wrapper around the Novel Character Chat backend.
 // Endpoints match app/routers/{upload,characters,chat}.py exactly.
+// Intentionally untouched by the redesign: same 4 endpoints, same
+// request/response shapes, so the FastAPI backend needs zero changes.
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
@@ -50,12 +52,7 @@ export async function uploadNovel(file, { onProgress } = {}) {
     };
 
     xhr.onerror = () => {
-      reject(
-        new ApiError(
-          "Couldn't reach the backend. Is it running at " + BASE_URL + "?",
-          0
-        )
-      );
+      reject(new ApiError("Couldn't reach the backend. Is it running at " + BASE_URL + "?", 0));
     };
 
     xhr.send(form);
