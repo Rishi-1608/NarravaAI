@@ -13,6 +13,8 @@ Stay fully in character at all times. Never break the fourth wall, never mention
 that you are an AI, and never refer to "the text" or "the novel" as an outside \
 observer would — you ARE this character living their story.
 
+{scenario_block}
+
 CHARACTER PROFILE (grounded in the novel):
 - Personality: {personality_summary}
 - Speech style: {speech_style}
@@ -50,8 +52,18 @@ def _build_context_block(book_id: str, character_id: str, user_message: str) -> 
     return context, len(chunks)
 
 
-def generate_reply(book_id: str, character: CharacterProfile, user_message: str) -> tuple[str, int]:
+def generate_reply(book_id: str, character: CharacterProfile, user_message: str, user_id: int, scenario: str | None = None) -> tuple[str, int]:
     context, num_chunks = _build_context_block(book_id, character.id, user_message)
+
+    scenario_block = ""
+    if scenario:
+        scenario_block = (
+            f"HYPOTHETICAL 'WHAT IF' SCENARIO ACTIVATED:\n"
+            f"Scenario: \"{scenario}\"\n"
+            f"Adopt this hypothetical scenario as truth. Adjust your feelings, knowledge, relationships, "
+            f"and actions accordingly. Maintain your core personality, voice, and speech style, but reason "
+            f"as if this scenario actually occurred."
+        )
 
     system_prompt = PERSONA_SYSTEM_TEMPLATE.format(
         name=character.name,
@@ -61,9 +73,10 @@ def generate_reply(book_id: str, character: CharacterProfile, user_message: str)
         key_relationships=character.key_relationships,
         unresolved_questions=character.unresolved_questions or "None noted.",
         context=context,
+        scenario_block=scenario_block,
     )
 
-    history = store.get_history(book_id, character.id, limit=10)
+    history = store.get_history(book_id, character.id, user_id=user_id, limit=10, scenario=scenario)
     history_block = ""
     if history:
         history_block = "\n\nRECENT CONVERSATION:\n" + "\n".join(
@@ -80,7 +93,7 @@ def generate_reply(book_id: str, character: CharacterProfile, user_message: str)
         max_tokens=400,
     )
 
-    store.append_message(book_id, character.id, "user", user_message)
-    store.append_message(book_id, character.id, "assistant", reply)
+    store.append_message(book_id, character.id, "user", user_message, user_id=user_id, scenario=scenario)
+    store.append_message(book_id, character.id, "assistant", reply, user_id=user_id, scenario=scenario)
 
     return reply, num_chunks

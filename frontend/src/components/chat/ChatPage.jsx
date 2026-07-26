@@ -1,29 +1,54 @@
 import { useEffect, useRef, useState } from "react";
 import { motion } from "framer-motion";
-import { sendMessage, ApiError } from "../../lib/api.js";
+import { sendMessage, fetchChatHistory, ApiError } from "../../lib/api.js";
 import { useToast } from "../../context/ToastContext.jsx";
+import { useSpeech } from "../../hooks/useSpeech.js";
 import CharacterRail from "./CharacterRail.jsx";
 import MessageBubble from "./MessageBubble.jsx";
 import TypingIndicator from "./TypingIndicator.jsx";
 import Composer from "./Composer.jsx";
 import DossierDrawer from "./DossierDrawer.jsx";
+import ScenarioSelector from "./ScenarioSelector.jsx";
 import EmptyState from "../ui/EmptyState.jsx";
 import Fab from "../ui/Fab.jsx";
 import "./chat-page.css";
 
 export default function ChatPage({ bookId, characters, character, messages, onNewMessages, onSelectCharacter, onBackToLibrary }) {
   const toast = useToast();
+  const speech = useSpeech();
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
   const [dossierOpen, setDossierOpen] = useState(false);
   const [showScrollTop, setShowScrollTop] = useState(false);
+  const [activeScenario, setActiveScenario] = useState(null);
   const scrollRef = useRef(null);
 
   useEffect(() => {
     setDossierOpen(false);
     setError(null);
+    setActiveScenario(null);
   }, [character.id]);
+
+  // Reload chat history when scenario changes
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const history = await fetchChatHistory(bookId, character.id, activeScenario);
+        if (cancelled) return;
+        const mapped = history.map((h) => ({
+          role: h.role,
+          content: h.content,
+          id: crypto.randomUUID(),
+        }));
+        onNewMessages(character.id, mapped);
+      } catch (e) {
+        if (!cancelled) console.error("Failed to load scenario history:", e);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [activeScenario, character.id]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -49,7 +74,7 @@ export default function ChatPage({ bookId, characters, character, messages, onNe
     onNewMessages(character.id, [...messages, userMsg]);
 
     try {
-      const res = await sendMessage(bookId, character.id, text);
+      const res = await sendMessage(bookId, character.id, text, activeScenario);
       const replyMsg = {
         role: "assistant",
         content: res.reply,
@@ -57,6 +82,10 @@ export default function ChatPage({ bookId, characters, character, messages, onNe
         id: crypto.randomUUID(),
       };
       onNewMessages(character.id, [...messages, userMsg, replyMsg]);
+
+      if (speech.autoSpeak) {
+        speech.speak(replyMsg.id, res.reply, character.name, character.personality_summary);
+      }
     } catch (e2) {
       const msg = e2 instanceof ApiError ? e2.message : "Message delivery failed.";
       setError(msg);
@@ -90,9 +119,25 @@ export default function ChatPage({ bookId, characters, character, messages, onNe
               <p className="chat-header-style">{character.speech_style}</p>
             </div>
           </div>
-          <button className="dossier-toggle" onClick={() => setDossierOpen((v) => !v)}>
-            {dossierOpen ? "Close dossier" : "Dossier"}
-          </button>
+          <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+            <ScenarioSelector
+              activeScenario={activeScenario}
+              onScenarioChange={setActiveScenario}
+            />
+            {speech.isSupported && (
+              <button
+                className={`dossier-toggle ${speech.autoSpeak ? "active" : ""}`}
+                onClick={speech.toggleAutoSpeak}
+                title={speech.autoSpeak ? "Voice output enabled (click to disable)" : "Enable voice output"}
+                style={{ fontSize: "13px" }}
+              >
+                {speech.autoSpeak ? "🔊 Voice ON" : "🔇 Voice OFF"}
+              </button>
+            )}
+            <button className="dossier-toggle" onClick={() => setDossierOpen((v) => !v)}>
+              {dossierOpen ? "Close dossier" : "Dossier"}
+            </button>
+          </div>
         </motion.header>
 
         <div className="chat-body">
@@ -106,7 +151,13 @@ export default function ChatPage({ bookId, characters, character, messages, onNe
             )}
 
             {messages.map((m) => (
-              <MessageBubble key={m.id} message={m} />
+              <MessageBubble
+                key={m.id}
+                message={m}
+                isSupported={speech.isSupported}
+                isSpeaking={speech.speakingId === m.id && speech.isPlaying}
+                onSpeak={() => speech.speak(m.id, m.content, character.name, character.personality_summary)}
+              />
             ))}
 
             {sending && (

@@ -185,3 +185,107 @@
 @media (max-width: 560px) {
   .dropzone { padding: var(--space-8) var(--space-5); }
 }
+
+.previous-books-section {
+  width: min(560px, 88vw);
+  margin: var(--space-8) auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  text-align: left;
+}
+
+.previous-books-section h3 {
+  font-family: var(--font-display);
+  font-size: 1.25rem;
+  font-weight: 500;
+  color: var(--ink-700);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: var(--space-2);
+}
+
+.previous-books-grid {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.previous-book-card {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-glass);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+  transition: transform var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+}
+
+.previous-book-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--signal-500);
+  box-shadow: var(--shadow-md);
+}
+
+.previous-book-card:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.book-card-icon {
+  font-size: 1.5rem;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  background: var(--signal-100);
+  border-radius: var(--radius-sm);
+  color: var(--signal-600);
+  flex-shrink: 0;
+}
+
+.book-card-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.book-card-title {
+  font-family: var(--font-body);
+  font-size: 0.9375rem;
+  font-weight: 600;
+  color: var(--ink-900);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-bottom: 2px;
+}
+
+.book-card-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: 0.75rem;
+  color: var(--ink-500);
+}
+
+.meta-dot {
+  color: var(--ink-300);
+}
+
+.book-card-arrow {
+  color: var(--ink-300);
+  transition: color var(--dur-fast), transform var(--dur-fast);
+}
+
+.previous-book-card:hover .book-card-arrow {
+  color: var(--signal-500);
+  transform: translateX(2px);
+}
+

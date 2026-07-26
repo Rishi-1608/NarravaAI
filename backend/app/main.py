@@ -1,11 +1,12 @@
 import logging
 import os
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.core.config import settings
-from app.routers import chat, characters, upload
+from app.routers import auth, chat, characters, groups, upload
 
 logging.basicConfig(
     level=logging.INFO,
@@ -29,11 +30,38 @@ app.add_middleware(
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
+    expose_headers=["*"],
 )
 
+app.include_router(auth.router)
 app.include_router(upload.router)
 app.include_router(characters.router)
 app.include_router(chat.router)
+app.include_router(groups.router)
+
+
+# Ensure CORS headers are present on ALL error responses (401, 500, etc.)
+@app.exception_handler(Exception)
+async def cors_exception_handler(request: Request, exc: Exception):
+    from fastapi.exceptions import HTTPException as FastAPIHTTPException
+    if isinstance(exc, FastAPIHTTPException):
+        status_code = exc.status_code
+        detail = exc.detail
+    else:
+        status_code = 500
+        detail = "Internal server error"
+
+    origin = request.headers.get("origin", "")
+    headers = {}
+    if origin in settings.allowed_origins:
+        headers["access-control-allow-origin"] = origin
+        headers["access-control-allow-credentials"] = "true"
+
+    return JSONResponse(
+        status_code=status_code,
+        content={"detail": detail},
+        headers=headers,
+    )
 
 
 @app.get("/health", tags=["meta"])
@@ -63,6 +91,8 @@ if os.getenv("DEBUG_MEMORY", "1"):  # enabled by default for now
 
 @app.on_event("startup")
 async def _log_startup_memory():
+    from app.services import db
+    db.init_db()
     from app.services.memory_guard import log_memory
     log_memory("startup")
     logger.info(

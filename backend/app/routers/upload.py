@@ -1,9 +1,10 @@
 import gc
 
-from fastapi import APIRouter, File, HTTPException, UploadFile
+from fastapi import APIRouter, File, HTTPException, UploadFile, Depends
 
 from app.core.config import settings
 from app.models.schemas import BookUploadResponse, CharacterProfile
+from app.routers.auth import get_current_user
 from app.services import character_extractor, pdf_parser, store, vector_store
 from app.services.memory_guard import check_memory_budget, log_memory
 
@@ -13,7 +14,10 @@ ALLOWED_CONTENT_TYPES = {"application/pdf"}
 
 
 @router.post("", response_model=BookUploadResponse)
-async def upload_novel(file: UploadFile = File(...)):
+async def upload_novel(
+    file: UploadFile = File(...),
+    current_user: dict = Depends(get_current_user)
+):
     # --- Guard: refuse if we're already near the memory ceiling ----------
     ok, rss = check_memory_budget()
     if not ok:
@@ -78,6 +82,7 @@ async def upload_novel(file: UploadFile = File(...)):
         title=title_guess or file.filename or "Untitled",
         characters=characters,
         num_chunks=len(chunks),
+        user_id=current_user["id"],
     )
 
     try:
@@ -94,6 +99,6 @@ async def upload_novel(file: UploadFile = File(...)):
     return BookUploadResponse(
         book_id=book_id,
         title=title_guess or file.filename or "Untitled",
-        num_chunks=store.get_book(book_id)["num_chunks"],
+        num_chunks=store.get_book(book_id, user_id=current_user["id"])["num_chunks"],
         characters=characters,
     )

@@ -1,0 +1,300 @@
+.bookshelf-section {
+  width: min(1000px, 94vw);
+  margin: var(--space-8) auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  perspective: 1200px;
+}
+
+.bookshelf-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: var(--space-4);
+}
+
+.bookshelf-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.bookshelf-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--amber-500);
+}
+
+.bookshelf-header h2 {
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  font-weight: 400;
+  color: var(--ink-900);
+  line-height: 1.2;
+}
+
+.bookshelf-search {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  background: var(--bg-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  padding: 6px 14px;
+  color: var(--ink-500);
+}
+
+.bookshelf-search input {
+  background: none;
+  border: none;
+  font-family: var(--font-body);
+  font-size: 13px;
+  color: var(--ink-900);
+  width: 140px;
+}
+
+.bookshelf-search input:focus {
+  outline: none;
+}
+
+.bookshelf-stage {
+  position: relative;
+  padding-bottom: 24px;
+}
+
+.books-rack {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: var(--space-6);
+  align-items: end;
+  z-index: 2;
+  position: relative;
+  padding-inline: var(--space-4);
+}
+
+.book-spine-card {
+  position: relative;
+  cursor: pointer;
+  perspective: 1000px;
+  transition: transform 0.35s var(--ease-out);
+}
+
+.book-spine-card:hover {
+  transform: translateY(-12px) rotateX(4deg);
+  z-index: 10;
+}
+
+.book-delete-btn {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 20;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: var(--radius-full);
+  padding: 3px 8px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.2s, background-color 0.2s, transform 0.2s;
+}
+
+.book-spine-card:hover .book-delete-btn {
+  opacity: 1;
+}
+
+.book-delete-btn:hover {
+  background: #dc2626;
+  border-color: #ef4444;
+  transform: scale(1.05);
+}
+
+.book-delete-btn.confirming {
+  opacity: 1;
+  background: #dc2626;
+  border-color: #f87171;
+  font-size: 10px;
+  animation: pulse-red 1s infinite alternate;
+}
+
+.book-volume {
+  position: relative;
+  border-radius: 4px 12px 12px 4px;
+  box-shadow: -4px 6px 20px rgba(0, 0, 0, 0.4), inset -2px 0 6px rgba(0, 0, 0, 0.3);
+  overflow: hidden;
+  height: 280px;
+  display: flex;
+  flex-direction: column;
+  background: var(--book-bg);
+  transition: box-shadow 0.35s ease;
+}
+
+.book-spine-card:hover .book-volume {
+  box-shadow: -8px 16px 32px rgba(0, 0, 0, 0.5), inset -2px 0 8px rgba(0, 0, 0, 0.2), 0 0 20px var(--signal-glow);
+}
+
+.book-cover {
+  flex: 1;
+  padding: 20px 16px;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  border-left: 5px solid rgba(255, 255, 255, 0.2);
+}
+
+.book-ribbon {
+  position: absolute;
+  top: 0;
+  right: 20px;
+  width: 14px;
+  height: 36px;
+  background: var(--amber-500);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 80%, 0 100%);
+  box-shadow: 0 2px 4px rgba(0,0,0,0.3);
+}
+
+.book-cover-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  justify-content: space-between;
+}
+
+.book-format {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  color: var(--book-accent);
+  opacity: 0.9;
+}
+
+.book-title {
+  font-family: var(--font-display);
+  font-size: 1.35rem;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--book-foil);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6);
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  margin-top: 12px;
+}
+
+.book-footer-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.7);
+  font-family: var(--font-body);
+  border-top: 1px dashed rgba(255, 255, 255, 0.2);
+  padding-top: 10px;
+}
+
+.book-chunks {
+  font-weight: 600;
+  color: var(--book-accent);
+}
+
+.book-pages-edge {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: repeating-linear-gradient(
+    180deg,
+    #e8e4d9,
+    #e8e4d9 2px,
+    #d4cebe 2px,
+    #d4cebe 4px
+  );
+  border-left: 1px solid rgba(0, 0, 0, 0.2);
+}
+
+.book-hover-action {
+  margin-top: 10px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--signal-500);
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 0.25s, transform 0.25s;
+}
+
+.book-spine-card:hover .book-hover-action {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.add-book-spine {
+  height: 280px;
+  border: 2px dashed var(--border-strong);
+  border-radius: 4px 12px 12px 4px;
+  background: var(--surface-glass);
+  backdrop-filter: blur(10px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  cursor: pointer;
+  color: var(--ink-500);
+  font-family: var(--font-body);
+  font-size: 13px;
+  font-weight: 600;
+  transition: border-color 0.25s, color 0.25s, background-color 0.25s;
+}
+
+.add-book-spine:hover {
+  border-color: var(--signal-500);
+  color: var(--signal-600);
+  background: var(--signal-100);
+}
+
+.add-book-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--bg-sunken);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 22px;
+  font-weight: 400;
+}
+
+/* Shelf Board */
+.shelf-plank {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  right: 0;
+  height: 18px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.15), rgba(0, 0, 0, 0.1));
+  backdrop-filter: blur(12px);
+  border-top: 2px solid var(--border-strong);
+  border-bottom: 3px solid rgba(0, 0, 0, 0.3);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+  border-radius: 4px;
+}
+
+.shelf-lip {
+  height: 4px;
+  background: var(--signal-500);
+  opacity: 0.3;
+}

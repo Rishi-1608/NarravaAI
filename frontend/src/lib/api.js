@@ -1,7 +1,5 @@
 // Thin wrapper around the Novel Character Chat backend.
-// Endpoints match app/routers/{upload,characters,chat}.py exactly.
-// Intentionally untouched by the redesign: same 4 endpoints, same
-// request/response shapes, so the FastAPI backend needs zero changes.
+// Endpoints match app/routers/{auth,upload,characters,chat,groups}.py exactly.
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
@@ -21,15 +19,88 @@ async function parseErrorDetail(response) {
   }
 }
 
+function getHeaders(extraHeaders = {}) {
+  const headers = { ...extraHeaders };
+  const token = localStorage.getItem("narrava_token");
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+// --- Auth Endpoints ---
+
+export async function login(username, password) {
+  const response = await fetch(`${BASE_URL}/auth/login`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  if (!response.ok) {
+    throw new ApiError(await parseErrorDetail(response), response.status);
+  }
+  const data = await response.json();
+  localStorage.setItem("narrava_token", data.token);
+  localStorage.setItem("narrava_username", data.username);
+  localStorage.setItem("narrava_user_id", data.user_id);
+  return data;
+}
+
+export async function signup(username, password) {
+  const response = await fetch(`${BASE_URL}/auth/signup`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+  if (!response.ok) {
+    throw new ApiError(await parseErrorDetail(response), response.status);
+  }
+  const data = await response.json();
+  localStorage.setItem("narrava_token", data.token);
+  localStorage.setItem("narrava_username", data.username);
+  localStorage.setItem("narrava_user_id", data.user_id);
+  return data;
+}
+
+export async function logout() {
+  try {
+    await fetch(`${BASE_URL}/auth/logout`, {
+      method: "POST",
+      headers: getHeaders(),
+    });
+  } catch (err) {
+    console.error("Logout request failed:", err);
+  } finally {
+    localStorage.removeItem("narrava_token");
+    localStorage.removeItem("narrava_username");
+    localStorage.removeItem("narrava_user_id");
+  }
+}
+
+export function isAuthenticated() {
+  return !!localStorage.getItem("narrava_token");
+}
+
+export function getUsername() {
+  return localStorage.getItem("narrava_username") || "";
+}
+
+// --- Novel Upload & Library Endpoints ---
+
 /** POST /upload — multipart form, field name "file". Returns BookUploadResponse. */
 export async function uploadNovel(file, { onProgress } = {}) {
   const form = new FormData();
   form.append("file", file);
 
-  // Use XHR instead of fetch so we can report upload progress for large PDFs.
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     xhr.open("POST", `${BASE_URL}/upload`);
+
+    // Append Authorization token to upload request
+    const token = localStorage.getItem("narrava_token");
+    if (token) {
+      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+    }
 
     xhr.upload.onprogress = (e) => {
       if (e.lengthComputable && onProgress) {
@@ -59,21 +130,63 @@ export async function uploadNovel(file, { onProgress } = {}) {
   });
 }
 
-/** GET /books/{book_id}/characters — returns CharactersResponse. */
-export async function fetchCharacters(bookId) {
-  const response = await fetch(`${BASE_URL}/books/${bookId}/characters`);
+/** GET /books — returns BookInfo[]. */
+export async function fetchBooks() {
+  const response = await fetch(`${BASE_URL}/books`, {
+    headers: getHeaders(),
+  });
   if (!response.ok) {
     throw new ApiError(await parseErrorDetail(response), response.status);
   }
   return response.json();
 }
 
-/** POST /chat/{book_id}/{character_id} — body { message }. Returns ChatResponse. */
-export async function sendMessage(bookId, characterId, message) {
-  const response = await fetch(`${BASE_URL}/chat/${bookId}/${characterId}`, {
+/** GET /books/{book_id}/characters — returns CharactersResponse. */
+export async function fetchCharacters(bookId) {
+  const response = await fetch(`${BASE_URL}/books/${bookId}/characters`, {
+    headers: getHeaders(),
+  });
+  if (!response.ok) {
+    throw new ApiError(await parseErrorDetail(response), response.status);
+  }
+  return response.json();
+}
+
+/** DELETE /books/{book_id} */
+export async function deleteBook(bookId) {
+  const response = await fetch(`${BASE_URL}/books/${bookId}`, {
+    method: "DELETE",
+    headers: getHeaders(),
+  });
+  if (!response.ok) {
+    throw new ApiError(await parseErrorDetail(response), response.status);
+  }
+  return response.json();
+}
+
+// --- Chat Endpoints ---
+
+/** POST /chat/{book_id}/{character_id}?scenario= — body { message }. Returns ChatResponse. */
+export async function sendMessage(bookId, characterId, message, scenario = null) {
+  let url = `${BASE_URL}/chat/${bookId}/${characterId}`;
+  if (scenario) url += `?scenario=${encodeURIComponent(scenario)}`;
+  const response = await fetch(url, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: getHeaders({ "Content-Type": "application/json" }),
     body: JSON.stringify({ message }),
+  });
+  if (!response.ok) {
+    throw new ApiError(await parseErrorDetail(response), response.status);
+  }
+  return response.json();
+}
+
+/** GET /chat/{book_id}/{character_id}/history?scenario= — returns ChatHistoryResponse. */
+export async function fetchChatHistory(bookId, characterId, scenario = null) {
+  let url = `${BASE_URL}/chat/${bookId}/${characterId}/history`;
+  if (scenario) url += `?scenario=${encodeURIComponent(scenario)}`;
+  const response = await fetch(url, {
+    headers: getHeaders(),
   });
   if (!response.ok) {
     throw new ApiError(await parseErrorDetail(response), response.status);
@@ -91,4 +204,133 @@ export async function checkHealth() {
   }
 }
 
+// --- Group Chat Endpoints ---
+
+/** POST /groups/{book_id} — body { name?, character_ids }. Returns GroupInfo. */
+export async function createGroup(bookId, characterIds, name = "") {
+  const response = await fetch(`${BASE_URL}/groups/${bookId}`, {
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ name, character_ids: characterIds }),
+  });
+  if (!response.ok) {
+    throw new ApiError(await parseErrorDetail(response), response.status);
+  }
+  return response.json();
+}
+
+/** GET /groups/{book_id} — returns GroupInfo[]. */
+export async function listGroups(bookId) {
+  const response = await fetch(`${BASE_URL}/groups/${bookId}`, {
+    headers: getHeaders(),
+  });
+  if (!response.ok) {
+    throw new ApiError(await parseErrorDetail(response), response.status);
+  }
+  return response.json();
+}
+
+/** GET /groups/{book_id}/{group_id} — returns GroupHistoryResponse. */
+export async function fetchGroup(bookId, groupId) {
+  const response = await fetch(`${BASE_URL}/groups/${bookId}/${groupId}`, {
+    headers: getHeaders(),
+  });
+  if (!response.ok) {
+    throw new ApiError(await parseErrorDetail(response), response.status);
+  }
+  return response.json();
+}
+
+/** PATCH /groups/{book_id}/{group_id}/members — body { character_ids }. Returns GroupInfo. */
+export async function addGroupMembers(bookId, groupId, characterIds) {
+  const response = await fetch(`${BASE_URL}/groups/${bookId}/${groupId}/members`, {
+    method: "PATCH",
+    headers: getHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ character_ids: characterIds }),
+  });
+  if (!response.ok) {
+    throw new ApiError(await parseErrorDetail(response), response.status);
+  }
+  return response.json();
+}
+
+/** POST /groups/{book_id}/{group_id}/chat — body { message }. Returns GroupChatResponse. */
+export async function sendGroupMessage(bookId, groupId, message) {
+  const response = await fetch(`${BASE_URL}/groups/${bookId}/${groupId}/chat`, {
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ message }),
+  });
+  if (!response.ok) {
+    throw new ApiError(await parseErrorDetail(response), response.status);
+  }
+  return response.json();
+}
+
+// --- Universal (Cross-Book) Group Chat Endpoints ---
+
+/** GET /books/all/characters — returns CharacterProfile[] across all user books. */
+export async function fetchAllCharacters() {
+  const response = await fetch(`${BASE_URL}/books/all/characters`, {
+    headers: getHeaders(),
+  });
+  if (!response.ok) {
+    throw new ApiError(await parseErrorDetail(response), response.status);
+  }
+  return response.json();
+}
+
+/** POST /groups/universal — body { name?, characters: [{book_id, character_id}] }. Returns GroupInfo. */
+export async function createUniversalGroup(characterDescriptors, name = "") {
+  const response = await fetch(`${BASE_URL}/groups/universal`, {
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ name, characters: characterDescriptors }),
+  });
+  if (!response.ok) {
+    throw new ApiError(await parseErrorDetail(response), response.status);
+  }
+  return response.json();
+}
+
+/** GET /groups/universal — returns GroupInfo[]. */
+export async function listUniversalGroups() {
+  const response = await fetch(`${BASE_URL}/groups/universal`, {
+    headers: getHeaders(),
+  });
+  if (!response.ok) {
+    throw new ApiError(await parseErrorDetail(response), response.status);
+  }
+  return response.json();
+}
+
+/** GET /groups/universal/{group_id}?scenario= — returns GroupHistoryResponse. */
+export async function fetchUniversalGroup(groupId, scenario = null) {
+  let url = `${BASE_URL}/groups/universal/${groupId}`;
+  if (scenario) url += `?scenario=${encodeURIComponent(scenario)}`;
+  const response = await fetch(url, {
+    headers: getHeaders(),
+  });
+  if (!response.ok) {
+    throw new ApiError(await parseErrorDetail(response), response.status);
+  }
+  return response.json();
+}
+
+/** POST /groups/universal/{group_id}/chat?scenario= — body { message }. Returns GroupChatResponse. */
+export async function sendUniversalGroupMessage(groupId, message, scenario = null) {
+  let url = `${BASE_URL}/groups/universal/${groupId}/chat`;
+  if (scenario) url += `?scenario=${encodeURIComponent(scenario)}`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ message }),
+  });
+  if (!response.ok) {
+    throw new ApiError(await parseErrorDetail(response), response.status);
+  }
+  return response.json();
+}
+
 export { BASE_URL, ApiError };
+

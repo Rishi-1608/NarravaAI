@@ -18,9 +18,11 @@ class Settings(BaseSettings):
     CHUNK_OVERLAP_CHARS: int = 200
     RETRIEVAL_TOP_K: int = 6
 
-    # --- Storage paths ---
+    # --- Storage paths & DB ---
     CHROMA_PERSIST_DIR: str = "./data/chroma"
     UPLOAD_DIR: str = "./data/uploads"
+    DATABASE_PATH: str = "./data/narrava.db"
+    DATABASE_URL: str = ""
 
     # --- Misc ---
     MAX_CHARACTERS_TO_EXTRACT: int = 8

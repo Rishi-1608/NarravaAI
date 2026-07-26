@@ -22,12 +22,12 @@ function paletteFor(id) {
   return PALETTES[hash % PALETTES.length];
 }
 
-export default function CharacterCard({ character, index, onSelect }) {
+export default function CharacterCard({ character, index, onSelect, selectMode = false, selected = false }) {
   const [from, to] = paletteFor(character.id);
 
   return (
     <motion.button
-      className="character-card"
+      className={`character-card ${selectMode ? "is-select-mode" : ""} ${selected ? "is-selected" : ""}`}
       onClick={() => onSelect(character.id)}
       initial={{ opacity: 0, y: 22, scale: 0.96 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -42,11 +42,21 @@ export default function CharacterCard({ character, index, onSelect }) {
         <span className="character-name">{character.name}</span>
         <span className="character-snippet">{character.personality_summary}</span>
       </span>
-      <span className="character-card-arrow" aria-hidden="true">
-        <svg viewBox="0 0 16 16" width="14" height="14">
-          <path d="M4 8h8m0 0-3-3m3 3-3 3" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-        </svg>
-      </span>
+      {selectMode ? (
+        <span className={`character-card-checkbox ${selected ? "is-checked" : ""}`} aria-hidden="true">
+          {selected && (
+            <svg viewBox="0 0 16 16" width="11" height="11">
+              <path d="M3 8.5l3.2 3L13 4" stroke="white" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          )}
+        </span>
+      ) : (
+        <span className="character-card-arrow" aria-hidden="true">
+          <svg viewBox="0 0 16 16" width="14" height="14">
+            <path d="M4 8h8m0 0-3-3m3 3-3 3" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </span>
+      )}
     </motion.button>
   );
 }

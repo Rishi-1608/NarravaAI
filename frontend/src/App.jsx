@@ -1,5 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
-import { checkHealth, fetchCharacters, ApiError, BASE_URL } from "./lib/api.js";
+import {
+  checkHealth,
+  fetchCharacters,
+  createGroup,
+  listGroups,
+  ApiError,
+  BASE_URL,
+  isAuthenticated,
+  getUsername,
+  logout as apiLogout,
+  fetchBooks,
+  fetchChatHistory,
+  deleteBook,
+  fetchAllCharacters,
+  fetchUniversalGroup,
+} from "./lib/api.js";
 import { useToast } from "./context/ToastContext.jsx";
 import { useTheme } from "./context/ThemeContext.jsx";
 import Header from "./components/layout/Header.jsx";
@@ -10,14 +25,22 @@ import CommandPalette from "./components/ui/CommandPalette.jsx";
 import UploadPage from "./components/upload/UploadPage.jsx";
 import LibraryPage from "./components/library/LibraryPage.jsx";
 import ChatPage from "./components/chat/ChatPage.jsx";
+import GroupChatPage from "./components/chat/GroupChatPage.jsx";
+import AuthPage from "./components/auth/AuthPage.jsx";
 
 export default function App() {
   const toast = useToast();
   const { resolved: theme, setMode } = useTheme();
 
+  const [user, setUser] = useState(() => (isAuthenticated() ? { username: getUsername() } : null));
+  const [booksList, setBooksList] = useState([]);
   const [book, setBook] = useState(null); // { book_id, title, characters }
   const [activeCharacterId, setActiveCharacterId] = useState(null);
   const [messagesByCharacter, setMessagesByCharacter] = useState({});
+  const [groups, setGroups] = useState([]);
+  const [activeGroupId, setActiveGroupId] = useState(null);
+  const [activeGroup, setActiveGroup] = useState(null);
+  const [allCharacters, setAllCharacters] = useState([]);
   const [backendUp, setBackendUp] = useState(null);
   const [retrying, setRetrying] = useState(false);
   const [resumeLoading, setResumeLoading] = useState(false);
@@ -33,26 +56,153 @@ export default function App() {
     };
   }, []);
 
-  const view = !book ? "upload" : !activeCharacterId ? "library" : "chat";
+  const loadAllCharacters = () => {
+    if (!user) return;
+    fetchAllCharacters()
+      .then((res) => setAllCharacters(res))
+      .catch((err) => console.error("Could not load characters list", err));
+  };
+
+  const loadBooksList = () => {
+    if (!user) return;
+    fetchBooks()
+      .then((res) => {
+        setBooksList(res);
+        loadAllCharacters();
+      })
+      .catch((err) => console.error("Could not load books list", err));
+  };
+
+  useEffect(() => {
+    loadBooksList();
+  }, [user]);
+
+  // Fetch character chat history when switching characters
+  useEffect(() => {
+    if (!book?.book_id || !activeCharacterId || !user) return;
+
+    let cancelled = false;
+    fetchChatHistory(book.book_id, activeCharacterId)
+      .then((history) => {
+        if (cancelled) return;
+        const formatted = history.map((h, i) => ({
+          role: h.role,
+          content: h.content,
+          id: `hist-${i}-${Date.now()}`
+        }));
+        setMessagesByCharacter((prev) => ({ ...prev, [activeCharacterId]: formatted }));
+      })
+      .catch((err) => {
+        console.error("Could not fetch chat history:", err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [book?.book_id, activeCharacterId, user]);
+
+  // Fetch this book's existing group chats whenever we land on a book.
+  useEffect(() => {
+    if (!book?.book_id) {
+      setGroups([]);
+      return;
+    }
+    let cancelled = false;
+    listGroups(book.book_id)
+      .then((res) => !cancelled && setGroups(res))
+      .catch(() => !cancelled && setGroups([]));
+    return () => {
+      cancelled = true;
+    };
+  }, [book?.book_id]);
+
+  // Resolve activeGroup dynamically (for per-book groups and universal groups)
+  useEffect(() => {
+    if (!activeGroupId) {
+      setActiveGroup(null);
+      return;
+    }
+    let cancelled = false;
+    const found = groups.find((g) => g.group_id === activeGroupId);
+    if (found) {
+      setActiveGroup(found);
+      return;
+    }
+    fetchUniversalGroup(activeGroupId)
+      .then((res) => {
+        if (!cancelled) setActiveGroup(res);
+      })
+      .catch((err) => {
+        console.error("Could not fetch active universal group details:", err);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [activeGroupId, groups]);
+
+  const view = activeGroupId ? "group" : !book ? "upload" : !activeCharacterId ? "library" : "chat";
 
   const activeCharacter = useMemo(
     () => book?.characters?.find((c) => c.id === activeCharacterId) ?? null,
     [book, activeCharacterId]
   );
 
+  const handleLogout = async () => {
+    await apiLogout();
+    setUser(null);
+    setBook(null);
+    setActiveCharacterId(null);
+    setActiveGroupId(null);
+    setMessagesByCharacter({});
+    setGroups([]);
+    setBooksList([]);
+    toast.info("You have logged out.", "Logged out");
+  };
+
   const handleUploaded = (result) => {
     setBook({ book_id: result.book_id, title: result.title, characters: result.characters });
     setActiveCharacterId(null);
+    setActiveGroupId(null);
     setMessagesByCharacter({});
+    loadBooksList();
   };
 
-  const handleSelectCharacter = (id) => setActiveCharacterId(id);
-  const handleBackToLibrary = () => setActiveCharacterId(null);
+  const handleSelectCharacter = (id) => {
+    setActiveGroupId(null);
+    setActiveCharacterId(id);
+  };
+  const handleSelectGroup = (id) => {
+    setActiveCharacterId(null);
+    setActiveGroupId(id);
+  };
+  const handleBackToLibrary = () => {
+    setActiveCharacterId(null);
+    setActiveGroupId(null);
+  };
+
+  const handleCreateGroup = async (characterIds) => {
+    try {
+      const res = await createGroup(book.book_id, characterIds);
+      setGroups((prev) => [...prev, res]);
+      setActiveCharacterId(null);
+      setActiveGroupId(res.group_id);
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : "Couldn't start the group chat.";
+      toast.error(msg, "Group chat failed");
+    }
+  };
+
+  const handleGroupUpdated = (updated) => {
+    setGroups((prev) => prev.map((g) => (g.group_id === updated.group_id ? { ...g, ...updated } : g)));
+  };
 
   const handleChangeBook = () => {
     setBook(null);
     setActiveCharacterId(null);
+    setActiveGroupId(null);
     setMessagesByCharacter({});
+    setGroups([]);
   };
 
   const handleResume = async (id) => {
@@ -65,6 +215,7 @@ export default function App() {
     // of blocking on a spinner with nothing visible behind it.
     setBook({ book_id: trimmed, title: `Book ${trimmed}`, characters: null });
     setActiveCharacterId(null);
+    setActiveGroupId(null);
     setMessagesByCharacter({});
     try {
       const res = await fetchCharacters(trimmed);
@@ -79,6 +230,20 @@ export default function App() {
     }
   };
 
+  const handleDeleteBook = async (id) => {
+    try {
+      await deleteBook(id);
+      toast.success("Manuscript deleted from your shelf.", "Book deleted");
+      if (book?.book_id === id) {
+        setBook(null);
+      }
+      loadBooksList();
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : "Couldn't delete book.";
+      toast.error(msg, "Delete failed");
+    }
+  };
+
   const handleRetry = async () => {
     setRetrying(true);
     const ok = await checkHealth();
@@ -89,11 +254,16 @@ export default function App() {
 
   const breadcrumbs = useMemo(() => {
     const crumbs = [];
-    if (book) crumbs.push({ label: book.title, onClick: view !== "library" ? handleBackToLibrary : undefined });
+    if (book) {
+      crumbs.push({ label: book.title, onClick: view !== "library" ? handleBackToLibrary : undefined });
+    } else if (activeGroupId) {
+      crumbs.push({ label: "Universe", onClick: handleBackToLibrary });
+    }
     if (activeCharacter) crumbs.push({ label: activeCharacter.name });
+    if (activeGroup) crumbs.push({ label: activeGroup.name });
     return crumbs;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book, activeCharacter, view]);
+  }, [book, activeCharacter, activeGroup, view, activeGroupId]);
 
   const commands = useMemo(() => {
     const list = [
@@ -130,15 +300,37 @@ export default function App() {
           perform: () => handleSelectCharacter(c.id),
         });
       });
+      groups.forEach((g) => {
+        list.push({
+          id: `group-${g.group_id}`,
+          group: "Group chats",
+          icon: "◎",
+          label: `Open group: ${g.name}`,
+          perform: () => handleSelectGroup(g.group_id),
+        });
+      });
     }
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book, theme]);
+  }, [book, theme, groups]);
+
+  if (!user) {
+    return (
+      <div className="app-shell">
+        <AuroraBackground variant="full" />
+        <Header breadcrumbs={[]} />
+        <ConnectionBanner show={backendUp === false} baseUrl={BASE_URL} onRetry={handleRetry} retrying={retrying} />
+        <main className="app-main">
+          <AuthPage onAuthSuccess={(res) => setUser({ username: res.username })} />
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="app-shell">
-      <AuroraBackground variant={view === "chat" ? "compact" : "full"} />
-      <Header breadcrumbs={breadcrumbs} />
+      <AuroraBackground variant={view === "chat" || view === "group" ? "compact" : "full"} />
+      <Header breadcrumbs={breadcrumbs} user={user} onLogout={handleLogout} />
       <ConnectionBanner show={backendUp === false} baseUrl={BASE_URL} onRetry={handleRetry} retrying={retrying} />
 
       <main className="app-main">
@@ -147,13 +339,27 @@ export default function App() {
             <UploadPage
               onUploaded={handleUploaded}
               onResume={handleResume}
+              onDeleteBook={handleDeleteBook}
+              onResumeGroup={(g) => {
+                setBook(null);
+                setActiveCharacterId(null);
+                setActiveGroupId(g.group_id);
+              }}
               resumeLoading={resumeLoading}
               resumeError={resumeError}
+              books={booksList}
             />
           )}
 
           {view === "library" && (
-            <LibraryPage book={book} onSelectCharacter={handleSelectCharacter} onChangeBook={handleChangeBook} />
+            <LibraryPage
+              book={book}
+              groups={groups}
+              onSelectCharacter={handleSelectCharacter}
+              onSelectGroup={handleSelectGroup}
+              onCreateGroup={handleCreateGroup}
+              onChangeBook={handleChangeBook}
+            />
           )}
 
           {view === "chat" && activeCharacter && (
@@ -166,6 +372,16 @@ export default function App() {
                 setMessagesByCharacter((prev) => ({ ...prev, [charId]: msgs }))
               }
               onSelectCharacter={handleSelectCharacter}
+              onBackToLibrary={handleBackToLibrary}
+            />
+          )}
+
+          {view === "group" && activeGroup && (
+            <GroupChatPage
+              bookId={activeGroup.book_id}
+              allCharacters={activeGroup.book_id ? book?.characters || [] : allCharacters}
+              group={activeGroup}
+              onGroupUpdated={handleGroupUpdated}
               onBackToLibrary={handleBackToLibrary}
             />
           )}

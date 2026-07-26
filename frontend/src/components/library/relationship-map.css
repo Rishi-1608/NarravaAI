@@ -1,0 +1,132 @@
+.relationship-map-container {
+  width: 100%;
+  background: var(--bg-sunken, rgba(0, 0, 0, 0.2));
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xl, 16px);
+  padding: var(--space-6, 24px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4, 16px);
+  position: relative;
+  overflow: hidden;
+}
+
+.map-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 12px;
+}
+
+.map-badge {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--amber-500);
+}
+
+.map-header h3 {
+  font-family: var(--font-display);
+  font-size: 1.4rem;
+  font-weight: 400;
+  color: var(--ink-900);
+  margin: 2px 0 0;
+}
+
+.map-hint {
+  font-size: 12px;
+  color: var(--ink-500);
+  margin: 0;
+}
+
+.map-stage {
+  position: relative;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.map-svg {
+  width: 100%;
+  max-width: 760px;
+  height: auto;
+  overflow: visible;
+}
+
+.link-line {
+  transition: stroke 0.3s, stroke-width 0.3s, opacity 0.3s;
+}
+
+.link-line.dimmed {
+  opacity: 0.1;
+}
+
+.link-line.active {
+  stroke-dasharray: 6;
+  animation: dash 1s linear infinite;
+}
+
+@keyframes dash {
+  to {
+    stroke-dashoffset: -12;
+  }
+}
+
+.node-group {
+  transition: opacity 0.3s, transform 0.3s;
+}
+
+.node-group.dimmed {
+  opacity: 0.2;
+}
+
+.node-circle {
+  transition: transform 0.2s, stroke 0.2s, stroke-width 0.2s;
+}
+
+.node-group:hover .node-circle {
+  transform: scale(1.1);
+}
+
+.node-tooltip-card {
+  position: absolute;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(450px, 90%);
+  background: var(--surface-glass, rgba(18, 18, 24, 0.85));
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 8px);
+  padding: 14px 18px;
+  box-shadow: 0 10px 25px rgba(0, 0, 0, 0.4);
+  z-index: 30;
+  pointer-events: none;
+}
+
+.node-tooltip-card h4 {
+  margin: 0 0 4px;
+  font-family: var(--font-display);
+  font-size: 1.1rem;
+  color: var(--ink-900);
+}
+
+.node-tooltip-card p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink-700);
+}
+
+.node-tooltip-card p.relationships {
+  margin-top: 6px;
+  border-top: 1px dashed var(--border);
+  padding-top: 6px;
+  font-size: 11px;
+  color: var(--ink-500);
+}
