@@ -113,6 +113,7 @@
 }
 
 @media (max-width: 960px) {
+  .app-main > .auth-spread,
   .auth-spread { grid-template-columns: 1fr; }
   .auth-plate { justify-self: stretch; max-width: none; }
   .script-demo { display: none; }
@@ -162,7 +163,9 @@
 /* Phones: stacked layout — keep headline + form, let it scroll only if the screen is tiny. */
 @media (max-width: 960px) {
   .auth-shell { overflow-y: auto; }
-  .auth-spread { align-content: center; gap: var(--space-6); }
+  /* Same specificity as the grid rule at the top, or the two columns stick. */
+  .app-main > .auth-spread,
+  .auth-spread { align-content: center; gap: var(--space-6); padding-inline: var(--space-4); }
   .auth-lede { display: none; }
   .auth-headline { font-size: clamp(30px, 8vw, 44px); }
 }
