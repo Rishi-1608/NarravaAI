@@ -1,3 +1,4 @@
+import logging
 from fastapi import APIRouter, HTTPException, Depends
 
 from app.models.schemas import ChatRequest, ChatResponse
@@ -5,6 +6,7 @@ from app.routers.auth import get_current_user
 from app.services import persona_chat, store
 from app.services.llm_client import LLMError
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/chat", tags=["chat"])
 
 
@@ -31,7 +33,8 @@ def chat_with_character(
         reply, num_chunks = persona_chat.generate_reply(
             book_id, character, body.message, user_id=current_user["id"], scenario=scenario
         )
-    except LLMError:
+    except LLMError as e:
+        logger.warning("%s failed: %s", "chat", e)
         raise HTTPException(status_code=502, detail="The AI service didn't answer. Wait a moment and send it again.")
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Chat generation failed: {e}")

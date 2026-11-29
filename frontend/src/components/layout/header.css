@@ -130,6 +130,8 @@
   transition: border-color var(--dur-fast), color var(--dur-fast);
 }
 .cmdk-hint:hover { border-color: var(--border-strong); color: var(--ink-900); }
+/* The breadcrumbs give way when space is short, not these (the search button collapsed to an empty box). */
+.app-header-actions > * { flex-shrink: 0; }
 
 .cmdk-hint kbd {
   font-family: var(--font-mono);
@@ -174,6 +176,7 @@
 
 @media (max-width: 860px) {
   .cmdk-hint span, .cmdk-hint kbd { display: none; }
+  .cmdk-hint { padding: 7px 9px; }
   .header-username { display: none; }
   .breadcrumbs { padding-left: var(--space-3); }
 }

@@ -39,6 +39,8 @@
 .library-section { margin-top: var(--space-12); }
 
 .library-toolbar-actions { display: flex; gap: var(--space-2); flex-shrink: 0; }
+/* `.section-head > div` (upload-page.css) stacks its children; keep the buttons in a row. */
+.section-head > .library-toolbar-actions { flex-direction: row; flex-wrap: wrap; align-items: center; }
 
 /* ===== Segmented control with sliding thumb ===== */
 .segmented {

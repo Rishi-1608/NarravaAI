@@ -1,3 +1,4 @@
+import logging
 from fastapi import APIRouter, HTTPException, Depends
 
 from app.models.schemas import (
@@ -15,6 +16,7 @@ from app.routers.auth import get_current_user
 from app.services import group_chat, store
 from app.services.llm_client import LLMError
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/groups", tags=["groups"])
 
 
@@ -168,7 +170,8 @@ def chat_with_universal_group(
             user_id=current_user["id"],
             scenario=scenario,
         )
-    except LLMError:
+    except LLMError as e:
+        logger.warning("%s failed: %s", "groups", e)
         raise HTTPException(status_code=502, detail="The AI service didn't answer. Wait a moment and send it again.")
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Group chat generation failed: {e}")
@@ -306,7 +309,8 @@ def chat_with_group(
             user_message=body.message,
             user_id=current_user["id"],
         )
-    except LLMError:
+    except LLMError as e:
+        logger.warning("%s failed: %s", "groups", e)
         raise HTTPException(status_code=502, detail="The AI service didn't answer. Wait a moment and send it again.")
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Group chat generation failed: {e}")

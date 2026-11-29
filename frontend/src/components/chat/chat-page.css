@@ -365,6 +365,15 @@
   .tool-btn span { display: none; }
   .tool-btn { padding: 8px; }
   .chat-head-copy p { display: none; }
+  /* Long names ("Company Quartermaster Havildar ...") took four lines of a phone screen. */
+  .chat-head-copy h2 {
+    font-size: 19px;
+    line-height: 1.15;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
   .script { padding: var(--space-6) var(--space-4); gap: var(--space-6); }
   .line-text { font-size: 17.5px; }
   .chat-foot { padding-inline: var(--space-4); }
