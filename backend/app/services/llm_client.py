@@ -146,7 +146,11 @@ def _groq_candidates(task: str | None) -> list[str]:
         now = time.monotonic()
         with _groq_cool_lock:
             return [m for m in models if _groq_cool_until.get(m, 0.0) <= now]
-    return [_groq_model(task)]
+    model = _groq_model(task)
+    # A retired model in the host's env (GROQ_MODEL=llama-3.3-70b-versatile)
+    # would fail every call; fall back to the code's default for the setting.
+    default = type(settings).model_fields["GROQ_MODEL"].default
+    return [model] if model == default else [model, default]
 
 
 def _retry_after_seconds(exc) -> float:
@@ -168,7 +172,7 @@ def _retry_after_seconds(exc) -> float:
 
 
 def _call_groq(messages: list[dict], temperature: float, max_tokens: int, json_mode: bool, task: str | None = None) -> str:
-    from groq import BadRequestError, RateLimitError
+    from groq import BadRequestError, NotFoundError, RateLimitError
 
     kwargs = {}
     if json_mode:
@@ -206,6 +210,11 @@ def _call_groq(messages: list[dict], temperature: float, max_tokens: int, json_m
                 _groq_cool_until[model] = time.monotonic() + wait
             if task != "bulk":
                 raise
+        except NotFoundError as exc:
+            last_exc = exc
+            logger.error("Groq model '%s' does not exist (retired?). Fix GROQ_MODEL in the environment; "
+                         "trying the next model", model)
+            continue
         except BadRequestError as exc:
             # json_validate_failed: this model ran out of room or produced bad JSON.
             # In bulk mode another model may do better; elsewhere let it surface.
