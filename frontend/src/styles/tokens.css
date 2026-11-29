@@ -1,68 +1,90 @@
 /* =====================================================================
-   NarravaAI Design Tokens
-   Signature: "Ink & Signal" — a literary product rendered as a modern
-   AI console. Indigo "signal" accent = the AI voice. Amber "ink" accent
-   = the human/marginalia layer (highlights, dossier notes).
+   NarravaAI design tokens — "Neo-Illuminated"
+   An illuminated manuscript rebuilt as a luminous interface:
+     Lapis  (the AI voice, interactive)   — ultramarine pigment
+     Gilt   (the signature, foil, names)  — gold leaf
+     Rubric (errors / destructive only)   — scribe's red ink
+     Vellum / Lapis Night                 — the page, light and dark
+   Variable names (--signal-*, --amber-*) are kept so every component
+   inherits the new palette: signal = lapis, amber = gilt.
    ===================================================================== */
 
 :root {
   color-scheme: light;
 
-  /* ---- Surface ---- */
-  --bg: #f2f3f8;
-  --bg-raised: #ffffff;
-  --bg-sunken: #e7e8f0;
-  --surface-glass: rgba(255, 255, 255, 0.66);
-  --surface-glass-border: rgba(20, 21, 33, 0.08);
-  --overlay-scrim: rgba(15, 16, 22, 0.45);
+  /* ---- Surface: vellum ---- */
+  --bg: #ecebf3;
+  --bg-raised: #fafafd;
+  --bg-sunken: #e1e0eb;
+  --surface-glass: rgba(250, 250, 253, 0.72);
+  --surface-glass-border: rgba(18, 20, 40, 0.08);
+  --overlay-scrim: rgba(11, 14, 31, 0.42);
 
   /* ---- Ink (text) ---- */
-  --ink-900: #14151f;
-  --ink-700: #33354a;
-  --ink-500: #63667e;
-  --ink-300: #9698ab;
-  --ink-200: #c7c9d6;
+  --ink-900: #121428;
+  --ink-700: #34365a;
+  --ink-500: #5f6185;
+  --ink-300: #9294b3;
+  --ink-200: #c6c7da;
 
-  /* ---- Borders ---- */
-  --border: rgba(20, 21, 33, 0.10);
-  --border-strong: rgba(20, 21, 33, 0.18);
+  /* ---- Borders / rules ---- */
+  --border: rgba(18, 20, 40, 0.10);
+  --border-strong: rgba(18, 20, 40, 0.18);
+  --rule-gilt: rgba(168, 123, 28, 0.35);
 
-  /* ---- Signal (indigo — AI / primary) ---- */
-  --signal-100: #eeecfe;
-  --signal-300: #b6adf7;
-  --signal-500: #5b4fe8;
-  --signal-600: #4a3fd1;
-  --signal-700: #3b31ad;
-  --signal-glow: rgba(91, 79, 232, 0.35);
+  /* ---- Lapis (AI / primary) ---- */
+  --signal-100: #e3e7fd;
+  --signal-300: #a7b5f7;
+  --signal-500: #3651e0;
+  --signal-600: #2a41c2;
+  --signal-700: #2034a0;
+  --signal-glow: rgba(54, 81, 224, 0.30);
 
-  /* ---- Marginalia (amber — human annotation accent) ---- */
-  --amber-300: #f2cd8a;
-  --amber-500: #d89a3d;
-  --amber-600: #b87d27;
+  /* ---- Gilt (signature) ---- */
+  --amber-300: #e2c27a;
+  --amber-500: #a87b1c;
+  --amber-600: #8c6514;
 
   /* ---- Status ---- */
-  --success-500: #1f9c82;
-  --success-100: #dcf3ee;
-  --danger-500: #e1483d;
-  --danger-100: #fbe3e1;
-  --warning-500: #d89a3d;
+  --success-500: #1d8a6f;
+  --success-100: #d9f0e9;
+  --danger-500: #d2453a;
+  --danger-100: #f8e1de;
+  --warning-500: #a87b1c;
+
+  /* ---- Holographic gilt foil (the signature material) ---- */
+  --foil: linear-gradient(115deg,
+      #b8892a 0%, #e9c46a 18%, #f6e2ae 30%, #e8a3c0 44%,
+      #9db0ff 58%, #7fe3e0 72%, #e9c46a 86%, #b8892a 100%);
+  --foil-soft: linear-gradient(115deg,
+      rgba(233, 196, 106, 0.55), rgba(232, 163, 192, 0.45),
+      rgba(157, 176, 255, 0.5), rgba(127, 227, 224, 0.45), rgba(233, 196, 106, 0.55));
 
   /* ---- Shadows ---- */
-  --shadow-sm: 0 1px 2px rgba(20, 21, 33, 0.06), 0 1px 1px rgba(20, 21, 33, 0.04);
-  --shadow-md: 0 8px 24px -8px rgba(20, 21, 33, 0.16), 0 2px 8px rgba(20, 21, 33, 0.06);
-  --shadow-lg: 0 24px 48px -16px rgba(20, 21, 33, 0.22), 0 4px 16px rgba(20, 21, 33, 0.08);
+  --shadow-sm: 0 1px 2px rgba(18, 20, 40, 0.06), 0 1px 1px rgba(18, 20, 40, 0.04);
+  --shadow-md: 0 10px 28px -10px rgba(18, 20, 40, 0.18), 0 2px 8px rgba(18, 20, 40, 0.05);
+  --shadow-lg: 0 28px 60px -20px rgba(18, 20, 40, 0.28), 0 4px 16px rgba(18, 20, 40, 0.06);
   --shadow-signal: 0 12px 32px -12px var(--signal-glow);
 
   /* ---- Typography ---- */
-  --font-display: "Newsreader", "Iowan Old Style", serif;
-  --font-body: "Sora", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --font-display: "Bodoni Moda", "Didot", "Bodoni 72", Georgia, serif;
+  --font-body: "Schibsted Grotesk", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --font-mono: "Martian Mono", ui-monospace, "Cascadia Mono", monospace;
 
-  /* ---- Radii ---- */
-  --radius-sm: 8px;
-  --radius-md: 14px;
-  --radius-lg: 20px;
-  --radius-xl: 28px;
+  /* Type scale (1.25 minor third, display jumps larger) */
+  --text-xs: 11px;
+  --text-sm: 13px;
+  --text-md: 15px;
+  --text-lg: 18px;
+  --text-xl: 24px;
+  --text-2xl: 34px;
+  --text-display: clamp(44px, 7.2vw, 92px);
+
+  /* ---- Radii: bookplate corners — crisp, not pill-soft ---- */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
   --radius-full: 999px;
 
   /* ---- Spacing scale ---- */
@@ -81,6 +103,7 @@
   /* ---- Motion ---- */
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-ink: cubic-bezier(0.22, 0.9, 0.24, 1);
   --dur-fast: 150ms;
   --dur-med: 320ms;
   --dur-slow: 560ms;
@@ -89,41 +112,43 @@
 [data-theme="dark"] {
   color-scheme: dark;
 
-  --bg: #0e0f16;
-  --bg-raised: #171927;
-  --bg-sunken: #0a0b10;
-  --surface-glass: rgba(23, 25, 39, 0.62);
-  --surface-glass-border: rgba(255, 255, 255, 0.08);
-  --overlay-scrim: rgba(6, 6, 10, 0.6);
+  /* ---- Surface: lapis night ---- */
+  --bg: #0b0e1f;
+  --bg-raised: #141834;
+  --bg-sunken: #080a17;
+  --surface-glass: rgba(20, 24, 52, 0.62);
+  --surface-glass-border: rgba(236, 234, 244, 0.08);
+  --overlay-scrim: rgba(4, 5, 12, 0.66);
 
-  --ink-900: #f2f2f7;
-  --ink-700: #cdcedd;
-  --ink-500: #9698b0;
-  --ink-300: #6d6f87;
-  --ink-200: #45465a;
+  --ink-900: #eceaf4;
+  --ink-700: #c9c8dd;
+  --ink-500: #9295b5;
+  --ink-300: #646888;
+  --ink-200: #3a3e5e;
 
-  --border: rgba(255, 255, 255, 0.09);
-  --border-strong: rgba(255, 255, 255, 0.16);
+  --border: rgba(236, 234, 244, 0.09);
+  --border-strong: rgba(236, 234, 244, 0.17);
+  --rule-gilt: rgba(233, 196, 106, 0.28);
 
-  --signal-100: rgba(139, 127, 255, 0.14);
-  --signal-300: #a89dff;
-  --signal-500: #8b7fff;
-  --signal-600: #a79cff;
-  --signal-700: #c3baff;
-  --signal-glow: rgba(139, 127, 255, 0.45);
+  --signal-100: rgba(111, 139, 255, 0.14);
+  --signal-300: #9db0ff;
+  --signal-500: #6f8bff;
+  --signal-600: #8ea3ff;
+  --signal-700: #b3c1ff;
+  --signal-glow: rgba(111, 139, 255, 0.42);
 
-  --amber-300: #f2cd8a;
-  --amber-500: #f0b961;
-  --amber-600: #f6cd85;
+  --amber-300: #f6e2ae;
+  --amber-500: #e9c46a;
+  --amber-600: #f2d58e;
 
-  --success-500: #34c69b;
-  --success-100: rgba(52, 198, 155, 0.14);
-  --danger-500: #f0655a;
-  --danger-100: rgba(240, 101, 90, 0.14);
-  --warning-500: #f0b961;
+  --success-500: #4fc1a6;
+  --success-100: rgba(79, 193, 166, 0.14);
+  --danger-500: #ff6f61;
+  --danger-100: rgba(255, 111, 97, 0.14);
+  --warning-500: #e9c46a;
 
-  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
-  --shadow-md: 0 8px 24px -8px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.3);
-  --shadow-lg: 0 24px 56px -16px rgba(0, 0, 0, 0.6), 0 4px 16px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 10px 28px -10px rgba(0, 0, 0, 0.6), 0 2px 8px rgba(0, 0, 0, 0.3);
+  --shadow-lg: 0 30px 70px -20px rgba(0, 0, 0, 0.7), 0 4px 16px rgba(0, 0, 0, 0.35);
   --shadow-signal: 0 12px 40px -10px var(--signal-glow);
 }

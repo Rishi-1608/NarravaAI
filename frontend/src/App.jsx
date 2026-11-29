@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useRef, useEffect, useMemo, useState } from "react";
 import {
   checkHealth,
   fetchCharacters,
@@ -45,6 +45,10 @@ export default function App() {
   const [retrying, setRetrying] = useState(false);
   const [resumeLoading, setResumeLoading] = useState(false);
   const [resumeError, setResumeError] = useState(null);
+  // Upload callbacks outlive the render that created them (the user may be in a
+  // chat by the time a book finishes), so they read the current book from here.
+  const bookRef = useRef(book);
+  bookRef.current = book;
 
   useEffect(() => {
     let cancelled = false;
@@ -141,7 +145,48 @@ export default function App() {
     };
   }, [activeGroupId, groups]);
 
+  // While a book is still being read, its cast grows: keep refreshing it.
+  useEffect(() => {
+    if (!book?.book_id || book.status !== "reading") return;
+    const bookId = book.book_id;
+    let cancelled = false;
+    const id = setInterval(async () => {
+      try {
+        const res = await fetchCharacters(bookId);
+        if (cancelled) return;
+        setBook((prev) =>
+          prev?.book_id === bookId
+            ? { ...prev, characters: res.characters, status: res.status, progress: res.progress, message: res.message }
+            : prev
+        );
+        if (res.status !== "reading") loadBooksList();
+      } catch (err) {
+        console.error("Could not refresh characters:", err);
+      }
+    }, 5000);
+    return () => {
+      cancelled = true;
+      clearInterval(id);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [book?.book_id, book?.status]);
+
+  // A character found early can be merged into another one later; if it was
+  // open (and never chatted with), go back to the cast instead of a blank page.
+  useEffect(() => {
+    if (activeCharacterId && book?.characters && !book.characters.some((c) => c.id === activeCharacterId)) {
+      setActiveCharacterId(null);
+      toast.info("That character turned out to be someone already in the cast.", "Cast updated");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [book?.characters, activeCharacterId]);
+
   const view = activeGroupId ? "group" : !book ? "upload" : !activeCharacterId ? "library" : "chat";
+
+  // Each view starts at the top; chat views are fixed-height and must not inherit a scroll offset.
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [view]);
 
   const activeCharacter = useMemo(
     () => book?.characters?.find((c) => c.id === activeCharacterId) ?? null,
@@ -161,11 +206,18 @@ export default function App() {
   };
 
   const handleUploaded = (result) => {
-    setBook({ book_id: result.book_id, title: result.title, characters: result.characters });
+    loadBooksList();
+    const current = bookRef.current;
+    if (current?.book_id === result.book_id) {
+      // Already reading or chatting in this book: just complete its cast.
+      setBook((prev) => (prev?.book_id === result.book_id ? { ...prev, characters: result.characters, status: "ready", progress: null } : prev));
+      return;
+    }
+    if (current) return; // busy with another book; it's on the shelf now
+    setBook({ book_id: result.book_id, title: result.title, characters: result.characters, status: "ready" });
     setActiveCharacterId(null);
     setActiveGroupId(null);
     setMessagesByCharacter({});
-    loadBooksList();
   };
 
   const handleSelectCharacter = (id) => {
@@ -213,13 +265,21 @@ export default function App() {
     // Show the library shell immediately with characters: null so it
     // renders skeleton cards while the real fetch is in flight, instead
     // of blocking on a spinner with nothing visible behind it.
-    setBook({ book_id: trimmed, title: `Book ${trimmed}`, characters: null });
+    const knownTitle = booksList.find((b) => b.id === trimmed)?.title || "Opening book…";
+    setBook({ book_id: trimmed, title: knownTitle, characters: null });
     setActiveCharacterId(null);
     setActiveGroupId(null);
     setMessagesByCharacter({});
     try {
       const res = await fetchCharacters(trimmed);
-      setBook({ book_id: trimmed, title: `Book ${trimmed}`, characters: res.characters });
+      setBook({
+        book_id: trimmed,
+        title: booksList.find((b) => b.id === trimmed)?.title || `Book ${trimmed}`,
+        characters: res.characters,
+        status: res.status,
+        progress: res.progress,
+        message: res.message,
+      });
     } catch (err) {
       setBook(null);
       const msg = err instanceof ApiError ? err.message : "Couldn't find that book.";
@@ -316,7 +376,7 @@ export default function App() {
 
   if (!user) {
     return (
-      <div className="app-shell">
+      <div className="app-shell auth-shell">
         <AuroraBackground variant="full" />
         <Header breadcrumbs={[]} />
         <ConnectionBanner show={backendUp === false} baseUrl={BASE_URL} onRetry={handleRetry} retrying={retrying} />
@@ -328,7 +388,7 @@ export default function App() {
   }
 
   return (
-    <div className="app-shell">
+    <div className={`app-shell ${view === "chat" || view === "group" ? "is-fixed" : ""}`}>
       <AuroraBackground variant={view === "chat" || view === "group" ? "compact" : "full"} />
       <Header breadcrumbs={breadcrumbs} user={user} onLogout={handleLogout} />
       <ConnectionBanner show={backendUp === false} baseUrl={BASE_URL} onRetry={handleRetry} retrying={retrying} />
@@ -338,6 +398,7 @@ export default function App() {
           {view === "upload" && (
             <UploadPage
               onUploaded={handleUploaded}
+              onBookAvailable={loadBooksList}
               onResume={handleResume}
               onDeleteBook={handleDeleteBook}
               onResumeGroup={(g) => {

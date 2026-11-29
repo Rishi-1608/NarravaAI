@@ -1,22 +1,30 @@
 import { useCallback, useState, useEffect } from "react";
 import { motion } from "framer-motion";
-import { uploadNovel, ApiError, fetchAllCharacters, listUniversalGroups, createUniversalGroup } from "../../lib/api.js";
+import { uploadNovel, followUploadJob, fetchActiveUploadJob, ApiError, fetchAllCharacters, listUniversalGroups, createUniversalGroup } from "../../lib/api.js";
 import { useToast } from "../../context/ToastContext.jsx";
-import InkUnderline from "../ui/InkUnderline.jsx";
+import { initials, sealStyle } from "../../lib/characters.js";
+import Icon from "../ui/Icon.jsx";
 import Dropzone from "./Dropzone.jsx";
 import ResumePanel from "./ResumePanel.jsx";
 import Bookshelf from "../library/Bookshelf.jsx";
 import UniverseGroupModal from "../library/UniverseGroupModal.jsx";
 import "./upload-page.css";
 
-export default function UploadPage({ onUploaded, onResume, onDeleteBook, onResumeGroup, resumeLoading, resumeError, books = [] }) {
+const ease = [0.16, 1, 0.3, 1];
+const MAX_MB = 10;
+// Jobs already announced. A job can be followed twice (leave the page and come
+// back while it runs), and each book should be announced once.
+const announced = new Set();
+
+export default function UploadPage({ onUploaded, onBookAvailable, onResume, onDeleteBook, onResumeGroup, resumeLoading, resumeError, books = [] }) {
   const toast = useToast();
   const [progress, setProgress] = useState(0);
   const [stage, setStage] = useState(null);
   const [error, setError] = useState(null);
   const [fileName, setFileName] = useState(null);
+  const [stageMessage, setStageMessage] = useState("");
+  const [partial, setPartial] = useState(null); // { bookId, count } once the first characters are on the shelf
 
-  // Universal cross-book states
   const [allCharacters, setAllCharacters] = useState([]);
   const [universalGroups, setUniversalGroups] = useState([]);
   const [modalOpen, setModalOpen] = useState(false);
@@ -24,14 +32,12 @@ export default function UploadPage({ onUploaded, onResume, onDeleteBook, onResum
   const loadUniversalData = useCallback(async () => {
     if (books.length === 0) return;
     try {
-      const [chars, groups] = await Promise.all([
-        fetchAllCharacters(),
-        listUniversalGroups(),
-      ]);
+      const [chars, groups] = await Promise.all([fetchAllCharacters(), listUniversalGroups()]);
       setAllCharacters(chars);
-      setUniversalGroups(groups);
+      // Only cross-book groups belong here; single-book groups live in their book's library.
+      setUniversalGroups(groups.filter((g) => !g.book_id));
     } catch (err) {
-      console.error("Failed to load universal cross-book data:", err);
+      console.error("Failed to load cross-book data:", err);
     }
   }, [books.length]);
 
@@ -39,15 +45,79 @@ export default function UploadPage({ onUploaded, onResume, onDeleteBook, onResum
     loadUniversalData();
   }, [loadUniversalData]);
 
+  // Map a backend job onto the timeline (queued counts as "upload" finishing).
+  const applyJob = useCallback(
+    (job) => {
+      const s = job.stage === "queued" ? "upload" : job.stage === "done" ? "indexing" : job.stage;
+      setStage(s);
+      setProgress(job.progress == null ? null : Math.round(job.progress * 100));
+      setStageMessage(job.message || "");
+      if (job.book_id && job.characters_found > 0 && job.status !== "done") {
+        setPartial((prev) => {
+          if (prev?.count !== job.characters_found) onBookAvailable?.(); // refresh the shelf
+          return { bookId: job.book_id, count: job.characters_found };
+        });
+        if (!announced.has(`first:${job.job_id}`)) {
+          announced.add(`first:${job.job_id}`);
+          toast.success("The first characters are ready. Start chatting while the rest of the book is read.", "Book on your shelf");
+        }
+      }
+    },
+    [onBookAvailable, toast]
+  );
+
+  const finish = useCallback(
+    (result) => {
+      setStage("done");
+      setPartial(null);
+      if (announced.has(`done:${result.book_id}`)) return;
+      announced.add(`done:${result.book_id}`);
+      toast.success(`Found ${result.characters?.length ?? 0} characters in “${result.title}”.`, "Book ready");
+      setTimeout(() => {
+        onUploaded(result);
+        loadUniversalData();
+      }, 700);
+    },
+    [onUploaded, loadUniversalData, toast]
+  );
+
+  const fail = useCallback((e) => {
+    setStage(null);
+    setProgress(0);
+    setStageMessage("");
+    setPartial(null);
+    setError(e instanceof ApiError ? e.message : "The upload didn't finish. Check your connection and try again.");
+  }, []);
+
+  // Resume an upload that was in progress when the page was refreshed.
+  useEffect(() => {
+    let cancelled = false;
+    fetchActiveUploadJob().then(async (job) => {
+      if (!job || cancelled) return;
+      setFileName(job.filename);
+      applyJob(job);
+      try {
+        const result = await followUploadJob(job.job_id, { onJob: (j) => !cancelled && applyJob(j) });
+        if (!cancelled) finish(result);
+      } catch (e) {
+        if (!cancelled) fail(e);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const handleFile = useCallback(
     async (file) => {
       if (!file) return;
       if (file.type !== "application/pdf") {
-        setError("Please select a valid PDF file. NarravaAI currently processes novels in PDF format.");
+        setError("That file isn't a PDF. Export the novel as a PDF and try again.");
         return;
       }
-      if (file.size > 10 * 1024 * 1024) {
-        setError("That file is over 10MB. Try a smaller PDF.");
+      if (file.size > MAX_MB * 1024 * 1024) {
+        setError(`That PDF is over ${MAX_MB} MB. Try a smaller file or a single volume.`);
         return;
       }
 
@@ -55,158 +125,149 @@ export default function UploadPage({ onUploaded, onResume, onDeleteBook, onResum
       setFileName(file.name);
       setStage("upload");
       setProgress(0);
+      setPartial(null);
 
+      setStageMessage("");
       try {
         const result = await uploadNovel(file, {
-          onProgress: (pct) => {
-            setProgress(pct);
-            if (pct >= 100) setStage("read");
-          },
+          onProgress: (pct) => setProgress(pct),
+          onJob: applyJob,
         });
-        setStage("index");
-        toast.success(`Found ${result.characters?.length ?? 0} characters in "${result.title}".`, "Manuscript indexed");
-        setTimeout(() => {
-          onUploaded(result);
-          loadUniversalData();
-        }, 500);
+        finish(result);
       } catch (e) {
-        setStage(null);
-        setProgress(0);
-        const msg = e instanceof ApiError ? e.message : "Upload processing failed.";
-        setError(msg);
-        toast.error(msg, "Upload failed");
+        fail(e);
       }
     },
-    [onUploaded, loadUniversalData, toast]
+    [applyJob, finish, fail]
   );
 
   const handleCreateUniversalGroup = async (charDescriptors, name) => {
     try {
       const newGroup = await createUniversalGroup(charDescriptors, name);
-      toast.success(`Universal group "${newGroup.name}" created!`, "Group created");
+      toast.success(`“${newGroup.name}” is ready.`, "Scene created");
       setModalOpen(false);
       loadUniversalData();
-      if (onResumeGroup) {
-        onResumeGroup(newGroup);
-      }
+      onResumeGroup?.(newGroup);
     } catch (err) {
-      toast.error(err.message || "Failed to create cross-book group chat.");
+      toast.error(err.message || "Couldn't create the scene.", "Scene not created");
     }
   };
+
+  const nameFor = (bookId, charId) =>
+    allCharacters.find((c) => c.book_id === bookId && c.id === charId)?.name || charId;
 
   const isBusy = stage !== null;
 
   return (
-    <div className="upload-page container">
-      <motion.div
-        className="upload-hero"
-        initial={{ opacity: 0, y: 16 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
-      >
-        <span className="eyebrow-badge">A novel, given a voice</span>
-        <h1>
-          Talk to the people
-          <br />
-          who live in your <em>books.</em>
-        </h1>
-        <InkUnderline width={150} delay={400} className="hero-underline" />
-        <p className="lede">
-          Upload any novel as a PDF. NarravaAI reads the manuscript, builds a profile for every
-          character in it, and lets you hold a real, grounded conversation with any of them.
-        </p>
-      </motion.div>
+    <div className="home container">
+      <section className="home-hero">
+        <motion.div
+          className="home-hero-copy"
+          initial={{ opacity: 0, y: 22 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.8, ease }}
+        >
+          <span className="eyebrow-badge">Upload · Meet the cast · Ask anything</span>
+          <h1 className="home-title">
+            Talk to the people who live in your <em className="foil-text">books.</em>
+          </h1>
+          <p className="home-lede">
+            Drop in a novel. We read every page, find who lives there, and let you ask them what the
+            author never wrote down.
+          </p>
+        </motion.div>
 
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.1, ease: [0.16, 1, 0.3, 1] }}
-      >
-        <Dropzone
-          onFile={handleFile}
-          isBusy={isBusy}
-          stage={stage}
-          progress={progress}
-          fileName={fileName}
-        />
+        <motion.div
+          className="home-hero-drop"
+          initial={{ opacity: 0, y: 28, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.9, delay: 0.15, ease }}
+        >
+          <Dropzone
+            onFile={handleFile}
+            isBusy={isBusy}
+            stage={stage}
+            progress={progress}
+            message={stageMessage}
+            fileName={fileName}
+            maxMb={MAX_MB}
+            action={
+              partial && (
+                <button
+                  type="button"
+                  className="pill-btn dz-open-early"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onResume(partial.bookId);
+                  }}
+                >
+                  <Icon name="book" size={14} />
+                  Start chatting · {partial.count} {partial.count === 1 ? "character" : "characters"} so far
+                </button>
+              )
+            }
+          />
 
-        {error && (
-          <motion.div
-            className="upload-error"
-            role="alert"
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-          >
-            <strong>Couldn&apos;t process that file.</strong> {error}
-          </motion.div>
-        )}
+          {error && (
+            <motion.p className="upload-error" role="alert" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}>
+              {error}
+            </motion.p>
+          )}
 
-        <ResumePanel onResume={onResume} loading={resumeLoading} error={resumeError} />
-      </motion.div>
+          <ResumePanel onResume={onResume} loading={resumeLoading} error={resumeError} />
+        </motion.div>
+      </section>
 
       <Bookshelf books={books} onSelectBook={onResume} onDeleteBook={onDeleteBook} />
 
       {books.length > 0 && (
-        <section className="universal-groups-section" style={{ marginTop: "40px" }}>
-          <div className="bookshelf-header" style={{ display: "flex", justifyContent: "between", alignItems: "center" }}>
-            <div className="bookshelf-title-group">
-              <span className="bookshelf-badge">Multi-Book Universe</span>
-              <h2>Cross-Book Group Chats</h2>
+        <section className="home-section">
+          <header className="section-head">
+            <div>
+              <span className="eyebrow-badge">Across your shelf</span>
+              <h2 className="section-title">Cross-book scenes</h2>
+              <p className="section-sub">Put characters from different novels in one conversation.</p>
             </div>
-            <button
-              onClick={() => setModalOpen(true)}
-              className="universe-create-btn"
-              style={{ fontSize: "0.85rem", padding: "8px 16px" }}
-            >
-              🌌 Create Cross-Book Chat
+            <button className="pill-btn" onClick={() => setModalOpen(true)}>
+              <Icon name="plus" size={14} />
+              New scene
             </button>
-          </div>
+          </header>
 
           {universalGroups.length > 0 ? (
-            <div className="universal-groups-grid" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: "16px", marginTop: "20px" }}>
-              {universalGroups.map((g) => (
-                <div
-                  key={g.group_id}
-                  onClick={() => onResumeGroup && onResumeGroup(g)}
-                  className="universe-group-card"
-                  style={{
-                    background: "rgba(255, 255, 255, 0.03)",
-                    border: "1px solid rgba(255, 255, 255, 0.06)",
-                    borderRadius: "14px",
-                    padding: "16px",
-                    cursor: "pointer",
-                    transition: "all 0.2s"
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.borderColor = "rgba(167, 139, 250, 0.4)";
-                    e.currentTarget.style.background = "rgba(167, 139, 250, 0.03)";
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.borderColor = "rgba(255, 255, 255, 0.06)";
-                    e.currentTarget.style.background = "rgba(255, 255, 255, 0.03)";
-                  }}
-                >
-                  <h4 style={{ margin: "0 0 6px", fontSize: "0.95rem", color: "#fff" }}>{g.name}</h4>
-                  <p style={{ margin: 0, fontSize: "0.78rem", color: "rgba(255, 255, 255, 0.4)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    Members: {g.characters ? g.characters.map(c => c.character_id).join(", ") : g.character_ids.join(", ")}
-                  </p>
-                </div>
-              ))}
+            <div className="scene-grid">
+              {universalGroups.map((g, i) => {
+                const members = g.characters?.length
+                  ? g.characters.map((c) => ({ key: `${c.book_id}:${c.character_id}`, name: nameFor(c.book_id, c.character_id) }))
+                  : g.character_ids.map((id) => ({ key: id, name: id }));
+                return (
+                  <motion.button
+                    key={g.group_id}
+                    className="scene-card"
+                    onClick={() => onResumeGroup?.(g)}
+                    initial={{ opacity: 0, y: 16 }}
+                    whileInView={{ opacity: 1, y: 0 }}
+                    viewport={{ once: true }}
+                    transition={{ duration: 0.5, delay: i * 0.05, ease }}
+                    whileHover={{ y: -3 }}
+                  >
+                    <span className="scene-seals" aria-hidden="true">
+                      {members.slice(0, 4).map((m) => (
+                        <span key={m.key} className="seal scene-seal" style={sealStyle(m.key)}>
+                          {initials(m.name)}
+                        </span>
+                      ))}
+                    </span>
+                    <span className="scene-name">{g.name}</span>
+                    <span className="scene-members">{members.map((m) => m.name).join(" · ")}</span>
+                  </motion.button>
+                );
+              })}
             </div>
           ) : (
-            <div
-              style={{
-                background: "rgba(255, 255, 255, 0.02)",
-                border: "1px dashed rgba(255, 255, 255, 0.08)",
-                borderRadius: "16px",
-                padding: "30px",
-                textAlign: "center",
-                marginTop: "20px",
-                color: "rgba(255, 255, 255, 0.4)",
-                fontSize: "0.85rem"
-              }}
-            >
-              No cross-book chats yet. Create one to let characters from different stories meet and chat!
+            <div className="scene-empty">
+              <Icon name="globe" size={22} />
+              <p>No cross-book scenes yet. Start one to see how characters from different stories get along.</p>
             </div>
           )}
         </section>
@@ -222,4 +283,3 @@ export default function UploadPage({ onUploaded, onResume, onDeleteBook, onResum
     </div>
   );
 }
-

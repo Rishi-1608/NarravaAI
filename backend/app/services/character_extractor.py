@@ -13,7 +13,7 @@ import json
 import re
 
 from app.core.config import settings
-from app.services.groq_client import chat_completion
+from app.services.llm_client import chat_completion
 
 # Digest size reduced from 24k -> 16k to lower peak memory.
 # 6 slices × ~2,700 chars each still covers the full arc of a book.
@@ -91,6 +91,7 @@ def _extract_from_digest(digest: str) -> tuple[str, list[dict]]:
         user_prompt=user_prompt,
         temperature=0.3,
         max_tokens=1800,
+        task="extraction",
         json_mode=True,
     )
 

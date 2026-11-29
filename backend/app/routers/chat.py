@@ -3,12 +3,13 @@ from fastapi import APIRouter, HTTPException, Depends
 from app.models.schemas import ChatRequest, ChatResponse
 from app.routers.auth import get_current_user
 from app.services import persona_chat, store
+from app.services.llm_client import LLMError
 
 router = APIRouter(prefix="/chat", tags=["chat"])
 
 
 @router.post("/{book_id}/{character_id}", response_model=ChatResponse)
-async def chat_with_character(
+def chat_with_character(
     book_id: str,
     character_id: str,
     body: ChatRequest,
@@ -30,6 +31,8 @@ async def chat_with_character(
         reply, num_chunks = persona_chat.generate_reply(
             book_id, character, body.message, user_id=current_user["id"], scenario=scenario
         )
+    except LLMError:
+        raise HTTPException(status_code=502, detail="The AI service didn't answer. Wait a moment and send it again.")
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Chat generation failed: {e}")
 
@@ -41,7 +44,7 @@ async def chat_with_character(
 
 
 @router.get("/{book_id}/{character_id}/history", response_model=list[dict])
-async def get_chat_history(
+def get_chat_history(
     book_id: str,
     character_id: str,
     scenario: str | None = None,

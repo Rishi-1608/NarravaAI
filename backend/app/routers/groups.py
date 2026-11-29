@@ -13,6 +13,7 @@ from app.models.schemas import (
 )
 from app.routers.auth import get_current_user
 from app.services import group_chat, store
+from app.services.llm_client import LLMError
 
 router = APIRouter(prefix="/groups", tags=["groups"])
 
@@ -40,144 +41,10 @@ def _default_name(book: dict, character_ids: list[str]) -> str:
     return " & ".join(names) if names else "Group chat"
 
 
-@router.post("/{book_id}", response_model=GroupInfo)
-async def create_group(
-    book_id: str,
-    body: GroupCreateRequest,
-    current_user: dict = Depends(get_current_user),
-):
-    book = _require_book(book_id, user_id=current_user["id"])
-
-    if len(body.character_ids) < 2:
-        raise HTTPException(
-            status_code=400, detail="A group chat needs at least 2 characters."
-        )
-
-    unknown = [cid for cid in body.character_ids if cid not in book["characters"]]
-    if unknown:
-        raise HTTPException(
-            status_code=404, detail=f"Unknown character id(s): {', '.join(unknown)}"
-        )
-
-    chars = [{"book_id": book_id, "character_id": cid} for cid in body.character_ids]
-    name = body.name.strip() or _default_name(book, body.character_ids)
-    group_id = store.create_group(book_id, name, chars, user_id=current_user["id"])
-
-    return GroupInfo(
-        group_id=group_id, book_id=book_id, name=name, character_ids=body.character_ids
-    )
-
-
-@router.get("/{book_id}", response_model=list[GroupInfo])
-async def list_groups(
-    book_id: str,
-    current_user: dict = Depends(get_current_user),
-):
-    _require_book(book_id, user_id=current_user["id"])
-    groups = store.get_groups_for_book(book_id, user_id=current_user["id"])
-    return [
-        GroupInfo(
-            group_id=g["group_id"],
-            book_id=g.get("book_id"),
-            name=g["name"],
-            character_ids=g["character_ids"],
-        )
-        for g in groups
-    ]
-
-
-@router.get("/{book_id}/{group_id}", response_model=GroupHistoryResponse)
-async def get_group(
-    book_id: str,
-    group_id: str,
-    current_user: dict = Depends(get_current_user),
-):
-    _require_book(book_id, user_id=current_user["id"])
-    group = _require_group(book_id, group_id, user_id=current_user["id"])
-    history = store.get_group_history(group_id, user_id=current_user["id"], limit=100)
-
-    return GroupHistoryResponse(
-        group_id=group_id,
-        name=group["name"],
-        character_ids=group["character_ids"],
-        messages=[
-            GroupHistoryMessage(
-                role=h["role"],
-                character_id=h.get("character_id"),
-                character_name=h.get("character_name"),
-                content=h["content"],
-            )
-            for h in history
-        ],
-    )
-
-
-@router.patch("/{book_id}/{group_id}/members", response_model=GroupInfo)
-async def add_members(
-    book_id: str,
-    group_id: str,
-    body: GroupMembersUpdateRequest,
-    current_user: dict = Depends(get_current_user),
-):
-    book = _require_book(book_id, user_id=current_user["id"])
-    group = _require_group(book_id, group_id, user_id=current_user["id"])
-
-    unknown = [cid for cid in body.character_ids if cid not in book["characters"]]
-    if unknown:
-        raise HTTPException(
-            status_code=404, detail=f"Unknown character id(s): {', '.join(unknown)}"
-        )
-
-    chars = [{"book_id": book_id, "character_id": cid} for cid in body.character_ids]
-    updated = store.add_group_members(group_id, chars, user_id=current_user["id"])
-    return GroupInfo(
-        group_id=group_id,
-        book_id=book_id,
-        name=updated["name"],
-        character_ids=updated["character_ids"],
-    )
-
-
-@router.post("/{book_id}/{group_id}/chat", response_model=GroupChatResponse)
-async def chat_with_group(
-    book_id: str,
-    group_id: str,
-    body: GroupChatRequest,
-    current_user: dict = Depends(get_current_user),
-):
-    book = _require_book(book_id, user_id=current_user["id"])
-    group = _require_group(book_id, group_id, user_id=current_user["id"])
-
-    if not body.message.strip():
-        raise HTTPException(status_code=400, detail="Message cannot be empty.")
-
-    characters = [
-        book["characters"][cid]
-        for cid in group["character_ids"]
-        if cid in book["characters"]
-    ]
-    if not characters:
-        raise HTTPException(status_code=422, detail="This group has no valid members.")
-
-    try:
-        turns = group_chat.generate_group_reply(
-            book_id=book_id,
-            group_id=group_id,
-            characters=characters,
-            user_message=body.message,
-            user_id=current_user["id"],
-        )
-    except Exception as e:
-        raise HTTPException(status_code=502, detail=f"Group chat generation failed: {e}")
-
-    return GroupChatResponse(
-        group_id=group_id,
-        messages=[GroupChatTurnMessage(**t) for t in turns],
-    )
-
-
+# NOTE: the /universal routes must be declared BEFORE the /{book_id} routes,
+# otherwise FastAPI matches "universal" as a book_id and they all 404.
 @router.post("/universal", response_model=GroupInfo)
-async def create_universal_group(
+def create_universal_group(
     body: GroupCreateRequest,
     current_user: dict = Depends(get_current_user),
 ):
@@ -223,7 +90,7 @@ async def create_universal_group(
 
 
 @router.get("/universal", response_model=list[GroupInfo])
-async def list_universal_groups(
+def list_universal_groups(
     current_user: dict = Depends(get_current_user),
 ):
     groups = store.get_all_groups(user_id=current_user["id"])
@@ -240,7 +107,7 @@ async def list_universal_groups(
 
 
 @router.get("/universal/{group_id}", response_model=GroupHistoryResponse)
-async def get_universal_group(
+def get_universal_group(
     group_id: str,
     scenario: str | None = None,
     current_user: dict = Depends(get_current_user),
@@ -269,7 +136,7 @@ async def get_universal_group(
 
 
 @router.post("/universal/{group_id}/chat", response_model=GroupChatResponse)
-async def chat_with_universal_group(
+def chat_with_universal_group(
     group_id: str,
     body: GroupChatRequest,
     scenario: str | None = None,
@@ -301,6 +168,8 @@ async def chat_with_universal_group(
             user_id=current_user["id"],
             scenario=scenario,
         )
+    except LLMError:
+        raise HTTPException(status_code=502, detail="The AI service didn't answer. Wait a moment and send it again.")
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Group chat generation failed: {e}")
 
@@ -309,3 +178,140 @@ async def chat_with_universal_group(
         messages=[GroupChatTurnMessage(**t) for t in turns],
     )
 
+
+@router.post("/{book_id}", response_model=GroupInfo)
+def create_group(
+    book_id: str,
+    body: GroupCreateRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    book = _require_book(book_id, user_id=current_user["id"])
+
+    if len(body.character_ids) < 2:
+        raise HTTPException(
+            status_code=400, detail="A group chat needs at least 2 characters."
+        )
+
+    unknown = [cid for cid in body.character_ids if cid not in book["characters"]]
+    if unknown:
+        raise HTTPException(
+            status_code=404, detail=f"Unknown character id(s): {', '.join(unknown)}"
+        )
+
+    chars = [{"book_id": book_id, "character_id": cid} for cid in body.character_ids]
+    name = body.name.strip() or _default_name(book, body.character_ids)
+    group_id = store.create_group(book_id, name, chars, user_id=current_user["id"])
+
+    return GroupInfo(
+        group_id=group_id, book_id=book_id, name=name, character_ids=body.character_ids
+    )
+
+
+@router.get("/{book_id}", response_model=list[GroupInfo])
+def list_groups(
+    book_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    _require_book(book_id, user_id=current_user["id"])
+    groups = store.get_groups_for_book(book_id, user_id=current_user["id"])
+    return [
+        GroupInfo(
+            group_id=g["group_id"],
+            book_id=g.get("book_id"),
+            name=g["name"],
+            character_ids=g["character_ids"],
+        )
+        for g in groups
+    ]
+
+
+@router.get("/{book_id}/{group_id}", response_model=GroupHistoryResponse)
+def get_group(
+    book_id: str,
+    group_id: str,
+    current_user: dict = Depends(get_current_user),
+):
+    _require_book(book_id, user_id=current_user["id"])
+    group = _require_group(book_id, group_id, user_id=current_user["id"])
+    history = store.get_group_history(group_id, user_id=current_user["id"], limit=100)
+
+    return GroupHistoryResponse(
+        group_id=group_id,
+        name=group["name"],
+        character_ids=group["character_ids"],
+        messages=[
+            GroupHistoryMessage(
+                role=h["role"],
+                character_id=h.get("character_id"),
+                character_name=h.get("character_name"),
+                content=h["content"],
+            )
+            for h in history
+        ],
+    )
+
+
+@router.patch("/{book_id}/{group_id}/members", response_model=GroupInfo)
+def add_members(
+    book_id: str,
+    group_id: str,
+    body: GroupMembersUpdateRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    book = _require_book(book_id, user_id=current_user["id"])
+    group = _require_group(book_id, group_id, user_id=current_user["id"])
+
+    unknown = [cid for cid in body.character_ids if cid not in book["characters"]]
+    if unknown:
+        raise HTTPException(
+            status_code=404, detail=f"Unknown character id(s): {', '.join(unknown)}"
+        )
+
+    chars = [{"book_id": book_id, "character_id": cid} for cid in body.character_ids]
+    updated = store.add_group_members(group_id, chars, user_id=current_user["id"])
+    return GroupInfo(
+        group_id=group_id,
+        book_id=book_id,
+        name=updated["name"],
+        character_ids=updated["character_ids"],
+    )
+
+
+@router.post("/{book_id}/{group_id}/chat", response_model=GroupChatResponse)
+def chat_with_group(
+    book_id: str,
+    group_id: str,
+    body: GroupChatRequest,
+    current_user: dict = Depends(get_current_user),
+):
+    book = _require_book(book_id, user_id=current_user["id"])
+    group = _require_group(book_id, group_id, user_id=current_user["id"])
+
+    if not body.message.strip():
+        raise HTTPException(status_code=400, detail="Message cannot be empty.")
+
+    characters = [
+        book["characters"][cid]
+        for cid in group["character_ids"]
+        if cid in book["characters"]
+    ]
+    if not characters:
+        raise HTTPException(status_code=422, detail="This group has no valid members.")
+
+    try:
+        turns = group_chat.generate_group_reply(
+            book_id=book_id,
+            group_id=group_id,
+            characters=characters,
+            user_message=body.message,
+            user_id=current_user["id"],
+        )
+    except LLMError:
+        raise HTTPException(status_code=502, detail="The AI service didn't answer. Wait a moment and send it again.")
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Group chat generation failed: {e}")
+
+    return GroupChatResponse(
+        group_id=group_id,
+        messages=[GroupChatTurnMessage(**t) for t in turns],
+    )

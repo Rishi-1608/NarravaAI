@@ -87,8 +87,65 @@ export function getUsername() {
 
 // --- Novel Upload & Library Endpoints ---
 
-/** POST /upload — multipart form, field name "file". Returns BookUploadResponse. */
-export async function uploadNovel(file, { onProgress } = {}) {
+const JOB_KEY = "narrava_upload_job";
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+/** GET /upload/jobs/{id} */
+export async function fetchUploadJob(jobId) {
+  const response = await fetch(`${BASE_URL}/upload/jobs/${jobId}`, { headers: getHeaders() });
+  if (!response.ok) throw new ApiError(await parseErrorDetail(response), response.status);
+  return response.json();
+}
+
+/** GET /upload/jobs/active — the caller's in-flight upload, or null. */
+export async function fetchActiveUploadJob() {
+  const response = await fetch(`${BASE_URL}/upload/jobs/active`, { headers: getHeaders() });
+  if (!response.ok) return null;
+  return response.json();
+}
+
+/**
+ * Poll a job until it finishes. Calls onJob(job) on every change and
+ * resolves with the BookUploadResponse. Tolerates brief network blips.
+ */
+export async function followUploadJob(jobId, { onJob, intervalMs = 900 } = {}) {
+  localStorage.setItem(JOB_KEY, jobId);
+  let failures = 0;
+  let lastKey = "";
+  try {
+    for (;;) {
+      let job;
+      try {
+        job = await fetchUploadJob(jobId);
+        failures = 0;
+      } catch (err) {
+        if (err.status === 404 || ++failures >= 5) throw err;
+        await sleep(intervalMs * 2);
+        continue;
+      }
+      const key = `${job.stage}|${job.progress}|${job.message}`;
+      if (key !== lastKey) {
+        lastKey = key;
+        onJob?.(job);
+      }
+      if (job.status === "done") return job.result;
+      if (job.status === "failed") throw new ApiError(job.error || "The upload didn't finish.", 500);
+      await sleep(intervalMs);
+    }
+  } finally {
+    localStorage.removeItem(JOB_KEY);
+  }
+}
+
+/** POST /upload — sends the PDF, then follows the background job to completion. */
+export async function uploadNovel(file, { onProgress, onJob } = {}) {
+  const job = await sendUpload(file, { onProgress });
+  onJob?.(job);
+  return followUploadJob(job.job_id, { onJob });
+}
+
+/** POST /upload — multipart form, field name "file". Returns the queued UploadJob (202). */
+function sendUpload(file, { onProgress } = {}) {
   const form = new FormData();
   form.append("file", file);
 

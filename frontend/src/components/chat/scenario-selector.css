@@ -1,202 +1,106 @@
-.scenario-selector {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 12px;
-  border-radius: 12px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  backdrop-filter: blur(10px);
-  transition: all 0.3s ease;
+.scenario { position: relative; }
+
+.tool-btn.is-whatif {
+  color: var(--amber-500);
+  border-color: var(--amber-500);
+  background: color-mix(in srgb, var(--amber-500) 10%, transparent);
 }
 
-.scenario-selector:hover {
-  background: rgba(255, 255, 255, 0.07);
-  border-color: rgba(255, 255, 255, 0.14);
-}
-
-.scenario-toggle {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  cursor: pointer;
-  font-size: 0.82rem;
-  color: rgba(255, 255, 255, 0.6);
-  user-select: none;
-  white-space: nowrap;
-  transition: color 0.2s ease;
-}
-
-.scenario-toggle:hover {
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.scenario-toggle.active {
-  color: #a78bfa;
-}
-
-.scenario-toggle .icon {
-  font-size: 1.05rem;
-}
-
-/* Dropdown overlay */
-.scenario-dropdown {
+.scenario-pop {
   position: absolute;
-  top: calc(100% + 8px);
+  top: calc(100% + 10px);
   right: 0;
-  z-index: 100;
-  min-width: 320px;
-  max-width: 420px;
-  padding: 16px;
-  border-radius: 16px;
-  background: rgba(24, 24, 32, 0.97);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  backdrop-filter: blur(20px);
-  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.45);
-  animation: scenarioDropIn 0.2s ease;
+  z-index: 60;
+  width: min(380px, 86vw);
+  padding: var(--space-5);
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  transform-origin: top right;
 }
 
-@keyframes scenarioDropIn {
-  from { opacity: 0; transform: translateY(-8px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
+.scenario-pop-title { font-family: var(--font-display); font-style: italic; font-size: 22px; color: var(--ink-900); }
+.scenario-pop-sub { margin-top: 4px; font-size: 12.5px; color: var(--ink-500); line-height: 1.5; }
 
-.scenario-dropdown h4 {
-  margin: 0 0 12px;
-  font-size: 0.85rem;
-  font-weight: 600;
-  color: rgba(255, 255, 255, 0.7);
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-}
-
-.scenario-input-row {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 12px;
-}
-
-.scenario-input-row input {
+.scenario-input { display: flex; gap: 6px; margin-top: var(--space-4); }
+.scenario-input input {
   flex: 1;
-  padding: 10px 14px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.05);
-  color: #fff;
-  font-size: 0.85rem;
-  outline: none;
-  transition: border-color 0.2s;
+  min-width: 0;
+  padding: 9px 12px;
+  font-size: var(--text-sm);
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
 }
-
-.scenario-input-row input::placeholder {
-  color: rgba(255, 255, 255, 0.3);
-}
-
-.scenario-input-row input:focus {
-  border-color: #a78bfa;
-}
-
-.scenario-input-row button {
-  padding: 8px 16px;
-  border-radius: 10px;
-  border: none;
-  background: linear-gradient(135deg, #7c3aed, #a78bfa);
-  color: #fff;
-  font-size: 0.82rem;
+.scenario-input input:focus { outline: none; border-color: var(--amber-500); box-shadow: 0 0 0 3px color-mix(in srgb, var(--amber-500) 18%, transparent); }
+.scenario-input button {
+  flex-shrink: 0;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12.5px;
   font-weight: 600;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: all 0.2s ease;
+  color: var(--bg);
+  background: var(--amber-500);
 }
+.scenario-input button:disabled { opacity: 0.45; }
 
-.scenario-input-row button:hover {
-  transform: translateY(-1px);
-  box-shadow: 0 4px 16px rgba(124, 58, 237, 0.4);
-}
-
-.scenario-chips {
+.scenario-list {
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: var(--space-4);
+  max-height: 260px;
+  overflow-y: auto;
 }
 
-.scenario-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  border-radius: 20px;
-  font-size: 0.78rem;
-  cursor: pointer;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.04);
-  color: rgba(255, 255, 255, 0.7);
-  transition: all 0.2s ease;
-  max-width: 100%;
+.scenario-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ink-700);
+  transition: background-color var(--dur-fast), color var(--dur-fast);
 }
+.scenario-option .icon { flex-shrink: 0; margin-top: 2px; color: var(--ink-300); }
+.scenario-option:hover { background: var(--bg-sunken); color: var(--ink-900); }
+.scenario-option.is-active { background: color-mix(in srgb, var(--amber-500) 12%, transparent); color: var(--ink-900); }
+.scenario-option.is-active .icon { color: var(--amber-500); }
+.scenario-option-text { flex: 1; }
 
-.scenario-chip:hover {
-  border-color: rgba(167, 139, 250, 0.4);
-  background: rgba(167, 139, 250, 0.08);
-}
-
-.scenario-chip.active {
-  border-color: #a78bfa;
-  background: rgba(167, 139, 250, 0.15);
-  color: #c4b5fd;
-}
-
-.scenario-chip .chip-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.scenario-chip .chip-remove {
-  font-size: 0.9rem;
-  opacity: 0.5;
-  transition: opacity 0.15s;
+.scenario-remove {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  color: var(--ink-300);
   flex-shrink: 0;
 }
+.scenario-remove:hover { color: var(--danger-500); background: var(--danger-100); }
 
-.scenario-chip .chip-remove:hover {
-  opacity: 1;
-  color: #f87171;
-}
-
-.scenario-original {
-  padding: 6px 12px;
-  border-radius: 20px;
-  font-size: 0.78rem;
-  cursor: pointer;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.04);
-  color: rgba(255, 255, 255, 0.6);
-  transition: all 0.2s ease;
-}
-
-.scenario-original:hover {
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.scenario-original.active {
-  border-color: #34d399;
-  background: rgba(52, 211, 153, 0.12);
-  color: #6ee7b7;
-}
-
-.scenario-active-badge {
-  display: inline-flex;
+/* Active scenario strip */
+.scenario-banner { overflow: hidden; }
+.scenario-banner-inner {
+  display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 10px;
-  border-radius: 8px;
-  background: rgba(167, 139, 250, 0.12);
-  border: 1px solid rgba(167, 139, 250, 0.25);
-  color: #c4b5fd;
-  font-size: 0.72rem;
-  max-width: 160px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  gap: 10px;
+  padding: 9px var(--space-6);
+  font-size: 13px;
+  color: var(--ink-700);
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--amber-500) 14%, transparent), transparent 70%);
+  border-bottom: 1px solid var(--rule-gilt);
+}
+.scenario-banner-inner .icon, .scenario-banner-inner .label-mono { color: var(--amber-500); flex-shrink: 0; }
+.scenario-banner-text { flex: 1; min-width: 0; font-style: italic; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.scenario-banner-inner button { flex-shrink: 0; font-size: 12px; font-weight: 600; color: var(--signal-600); }
+.scenario-banner-inner button:hover { text-decoration: underline; }
+
+@media (max-width: 640px) {
+  .scenario-banner-inner button { display: none; }
 }

@@ -1,0 +1,94 @@
+/* Shared surfaces: bookplate frame + form fields. */
+
+/* ---- Bookplate (shared frame for forms / panels) ---- */
+.bookplate {
+  position: relative;
+  padding: clamp(28px, 4vw, 44px);
+  border-radius: var(--radius-lg);
+  background: color-mix(in srgb, var(--bg-raised) 86%, transparent);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  isolation: isolate;
+}
+
+/* inner gilt frame */
+.bookplate::before {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border-radius: calc(var(--radius-lg) - 6px);
+  padding: 1px;
+  background: var(--foil-soft);
+  background-size: 200% 200%;
+  animation: foilDrift 12s ease-in-out infinite;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.bookplate-corner {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-color: var(--amber-500);
+  border-style: solid;
+  opacity: 0.8;
+}
+.bookplate-corner.tl { top: 14px; left: 14px; border-width: 1px 0 0 1px; }
+.bookplate-corner.tr { top: 14px; right: 14px; border-width: 1px 1px 0 0; }
+.bookplate-corner.bl { bottom: 14px; left: 14px; border-width: 0 0 1px 1px; }
+.bookplate-corner.br { bottom: 14px; right: 14px; border-width: 0 1px 1px 0; }
+
+.field { display: flex; flex-direction: column; gap: 6px; }
+
+.field-label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--ink-500);
+}
+
+.field input {
+  width: 100%;
+  padding: 12px 14px;
+  font-size: var(--text-md);
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-strong);
+  background: var(--bg);
+  transition: border-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+.field input:focus {
+  outline: none;
+  border-color: var(--signal-500);
+  box-shadow: 0 0 0 4px var(--signal-100);
+}
+
+.field-with-action { position: relative; display: block; }
+.field-with-action input { padding-right: 44px; }
+.field-action {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius-sm);
+  color: var(--ink-500);
+}
+.field-action:hover { color: var(--ink-900); background: var(--bg-sunken); }
+
+.form-error {
+  font-size: var(--text-sm);
+  color: var(--danger-500);
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-100);
+}
+

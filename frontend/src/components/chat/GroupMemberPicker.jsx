@@ -1,16 +1,9 @@
 import { useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import Button from "../ui/Button.jsx";
+import Icon from "../ui/Icon.jsx";
+import { initials, sealStyle } from "../../lib/characters.js";
 import "./group-chat.css";
-
-function initials(name) {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase())
-    .join("");
-}
 
 export default function GroupMemberPicker({
   open,
@@ -57,14 +50,12 @@ export default function GroupMemberPicker({
           <div className="picker-head">
             <h3>{title}</h3>
             <button className="icon-btn" onClick={onClose} aria-label="Close">
-              <svg viewBox="0 0 16 16" width="14" height="14">
-                <path d="M3 3l10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" />
-              </svg>
+              <Icon name="close" size={16} />
             </button>
           </div>
 
           {pickable.length === 0 ? (
-            <p className="picker-empty">Everyone from this book is already in the group.</p>
+            <p className="picker-empty">Everyone from this book is already in the scene.</p>
           ) : (
             <div className="picker-list">
               {pickable.map((c) => {
@@ -76,16 +67,14 @@ export default function GroupMemberPicker({
                     className={`picker-row ${checked ? "is-checked" : ""}`}
                     onClick={() => toggle(c.id)}
                   >
-                    <span className="picker-avatar">{initials(c.name)}</span>
+                    <span className="seal picker-avatar" style={sealStyle(c.id)}>{initials(c.name)}</span>
                     <span className="picker-copy">
                       <span className="picker-name">{c.name}</span>
                       <span className="picker-snippet">{c.personality_summary}</span>
                     </span>
                     <span className={`picker-checkbox ${checked ? "is-checked" : ""}`} aria-hidden="true">
                       {checked && (
-                        <svg viewBox="0 0 16 16" width="11" height="11">
-                          <path d="M3 8.5l3.2 3L13 4" stroke="white" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                        </svg>
+                        <Icon name="check" size={12} strokeWidth={2.4} />
                       )}
                     </span>
                   </button>

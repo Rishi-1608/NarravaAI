@@ -5,13 +5,21 @@ import GroupCard from "./GroupCard.jsx";
 import RelationshipMap from "./RelationshipMap.jsx";
 import EmptyState from "../ui/EmptyState.jsx";
 import Button from "../ui/Button.jsx";
+import Icon from "../ui/Icon.jsx";
 import { SkeletonCharacterCard } from "../ui/Skeleton.jsx";
+import "../upload/upload-page.css";
 import "./library-page.css";
+
+const ease = [0.16, 1, 0.3, 1];
+const VIEWS = [
+  { key: "grid", label: "Cast", icon: "grid" },
+  { key: "map", label: "Relationships", icon: "constellation" },
+];
 
 export default function LibraryPage({ book, groups, onSelectCharacter, onSelectGroup, onCreateGroup, onChangeBook }) {
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
-  const [viewMode, setViewMode] = useState("grid"); // "grid" | "map"
+  const [viewMode, setViewMode] = useState("grid");
 
   const isLoading = book.characters == null;
   const hasCharacters = !isLoading && book.characters.length > 0;
@@ -22,16 +30,25 @@ export default function LibraryPage({ book, groups, onSelectCharacter, onSelectG
     return map;
   }, [book.characters]);
 
+  // Leads vs supporting cast (books read before roles existed show one grid).
+  const castGroups = useMemo(() => {
+    const all = book.characters || [];
+    const leads = all.filter((c) => c.role === "lead");
+    const supporting = all.filter((c) => c.role !== "lead");
+    if (!leads.length || !supporting.length) return [{ key: "all", label: "Cast", items: all }];
+    return [
+      { key: "leads", label: "Leads", items: leads },
+      { key: "supporting", label: "Supporting cast", items: supporting },
+    ];
+  }, [book.characters]);
+
   const toggleSelectMode = () => {
     setSelectMode((v) => !v);
     setSelectedIds([]);
   };
 
   const handleCardClick = (id) => {
-    if (!selectMode) {
-      onSelectCharacter(id);
-      return;
-    }
+    if (!selectMode) return onSelectCharacter(id);
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
@@ -43,45 +60,61 @@ export default function LibraryPage({ book, groups, onSelectCharacter, onSelectG
   };
 
   return (
-    <div className="library-page container">
-      <motion.div
-        className="library-header"
-        initial={{ opacity: 0, y: -10 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
-      >
-        <div>
-          <span className="library-eyebrow">{isLoading ? "Opening book…" : "Now reading"}</span>
-          <h1 title={book.title}>{book.title}</h1>
-        </div>
-        <div style={{ display: "flex", gap: "var(--space-2)" }}>
+    <div className="library container">
+      <motion.header className="library-head" initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.7, ease }}>
+        <span className="eyebrow-badge">
+          {isLoading ? "Opening the book" : `Dramatis personae · ${book.characters.length} characters`}
+        </span>
+        <h1 className="library-title" title={book.title}>
+          {book.title}
+        </h1>
+        <span className="library-rule" aria-hidden="true" />
+        <div className="library-actions">
           {hasCharacters && (
-            <div className="view-mode-toggle" style={{ display: "flex", background: "var(--bg-sunken)", borderRadius: "var(--radius-md)", padding: "2px" }}>
-              <Button
-                variant={viewMode === "grid" ? "secondary" : "ghost"}
-                size="sm"
-                onClick={() => setViewMode("grid")}
-              >
-                ▦ Grid
-              </Button>
-              <Button
-                variant={viewMode === "map" ? "secondary" : "ghost"}
-                size="sm"
-                onClick={() => setViewMode("map")}
-              >
-                🕸 Map
-              </Button>
+            <div className="segmented" role="tablist" aria-label="View">
+              {VIEWS.map((v) => (
+                <button
+                  key={v.key}
+                  role="tab"
+                  aria-selected={viewMode === v.key}
+                  className={`segmented-item ${viewMode === v.key ? "is-active" : ""}`}
+                  onClick={() => setViewMode(v.key)}
+                >
+                  <Icon name={v.icon} size={14} />
+                  <span>{v.label}</span>
+                </button>
+              ))}
             </div>
           )}
-          <Button variant="ghost" size="sm" onClick={onChangeBook}>
-            Choose a different book
+          <Button variant="ghost" size="sm" onClick={onChangeBook} icon={<Icon name="back" size={14} />}>
+            All books
           </Button>
         </div>
-      </motion.div>
+      </motion.header>
+
+      {!isLoading && book.status === "reading" && (
+        <motion.div className="reading-banner" role="status" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }}>
+          <span className="stage-spinner" aria-hidden="true" />
+          <span>
+            <strong>Still reading this book{book.progress != null ? ` · ${Math.round(book.progress * 100)}%` : ""}.</strong>{" "}
+            You can chat now; new characters appear here as they're found, and profiles get richer as more chapters are read.
+          </span>
+        </motion.div>
+      )}
+
+      {!isLoading && book.status === "interrupted" && (
+        <div className="reading-banner is-stopped" role="status">
+          <Icon name="book" size={16} />
+          <span>
+            <strong>Reading stopped before the end</strong> (the server restarted). These characters work; upload the
+            book again to find the rest of the cast.
+          </span>
+        </div>
+      )}
 
       {isLoading && (
-        <div className="character-grid" aria-busy="true" aria-label="Loading characters">
-          {Array.from({ length: 4 }).map((_, i) => (
+        <div className="plate-grid" aria-busy="true" aria-label="Loading characters">
+          {Array.from({ length: 6 }).map((_, i) => (
             <SkeletonCharacterCard key={i} />
           ))}
         </div>
@@ -89,68 +122,99 @@ export default function LibraryPage({ book, groups, onSelectCharacter, onSelectG
 
       {!isLoading && !hasCharacters && (
         <EmptyState
-          icon="📖"
-          title="No characters found yet"
-          description="This book doesn't have any indexed characters. Try uploading a different manuscript."
-          action={<Button variant="secondary" onClick={onChangeBook}>Upload another PDF</Button>}
+          icon={<Icon name="book" size={26} />}
+          title="No characters found in this book"
+          description="The text may be too short or scanned as images. Try another PDF with selectable text."
+          action={<Button variant="secondary" onClick={onChangeBook}>Upload another book</Button>}
         />
       )}
 
       {hasCharacters && groups.length > 0 && (
-        <>
-          <p className="library-section-title">Group chats</p>
-          <div className="group-card-grid">
+        <section className="library-section">
+          <header className="section-head">
+            <div>
+              <span className="eyebrow-badge">Group scenes</span>
+              <h2 className="section-title">Conversations in progress</h2>
+            </div>
+          </header>
+          <div className="scene-grid">
             {groups.map((g, i) => (
               <GroupCard key={g.group_id} group={g} memberNames={memberNames} index={i} onSelect={onSelectGroup} />
             ))}
           </div>
-        </>
+        </section>
       )}
 
-      {hasCharacters && viewMode === "map" && (
-        <div style={{ marginTop: "var(--space-4)" }}>
-          <RelationshipMap characters={book.characters} onSelectCharacter={onSelectCharacter} />
-        </div>
-      )}
-
-      {hasCharacters && viewMode === "grid" && (
+      {hasCharacters && (
         <>
-          <div className="library-toolbar">
-            <p className="library-section-title" style={{ marginBottom: 0 }}>Characters</p>
-            {selectMode ? (
-              <span className="library-toolbar-hint">
-                {selectedIds.length} selected — pick at least 2
-              </span>
-            ) : null}
-            <div style={{ display: "flex", gap: "var(--space-2)" }}>
-              {selectMode && (
-                <Button variant="ghost" size="sm" onClick={toggleSelectMode}>
-                  Cancel
-                </Button>
-              )}
-              <Button
-                variant={selectMode ? "primary" : "secondary"}
-                size="sm"
-                disabled={selectMode && selectedIds.length < 2}
-                onClick={selectMode ? handleStartGroup : toggleSelectMode}
-              >
-                {selectMode ? "Start group chat" : "New group chat"}
-              </Button>
-            </div>
-          </div>
+          {/* No nested AnimatePresence here: it stalls the page-level exit transition. */}
+          {viewMode === "map" ? (
+            <motion.section
+              key="map"
+              className="library-section"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, ease }}
+            >
+              <RelationshipMap characters={book.characters} onSelectCharacter={onSelectCharacter} />
+            </motion.section>
+          ) : (
+            <motion.section
+              key="grid"
+              className="library-section"
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.4, ease }}
+            >
+              <header className="section-head">
+                <div>
+                  <span className="eyebrow-badge">The cast</span>
+                  <h2 className="section-title">{selectMode ? "Choose who joins the scene" : "Who would you like to talk to?"}</h2>
+                  {selectMode && <p className="section-sub">{selectedIds.length} chosen · pick at least 2</p>}
+                </div>
+                <div className="library-toolbar-actions">
+                  {selectMode && (
+                    <Button variant="ghost" size="sm" onClick={toggleSelectMode}>
+                      Cancel
+                    </Button>
+                  )}
+                  <Button
+                    variant={selectMode ? "primary" : "secondary"}
+                    size="sm"
+                    icon={<Icon name="users" size={14} />}
+                    disabled={selectMode && selectedIds.length < 2}
+                    onClick={selectMode ? handleStartGroup : toggleSelectMode}
+                  >
+                    {selectMode ? `Start scene with ${selectedIds.length}` : "New group scene"}
+                  </Button>
+                </div>
+              </header>
 
-          <div className="character-grid">
-            {book.characters.map((c, i) => (
-              <CharacterCard
-                key={c.id}
-                character={c}
-                index={i}
-                onSelect={handleCardClick}
-                selectMode={selectMode}
-                selected={selectedIds.includes(c.id)}
-              />
-            ))}
-          </div>
+              {castGroups.map((group) => (
+                <div key={group.key} className="cast-group">
+                  {castGroups.length > 1 && (
+                    <p className="cast-group-title">
+                      <span>{group.label}</span>
+                      <span className="label-mono">{group.items.length}</span>
+                    </p>
+                  )}
+                  <div className={`plate-grid ${group.key === "supporting" ? "is-compact" : ""}`}>
+                    {group.items.map((c, i) => (
+                      <CharacterCard
+                        key={c.id}
+                        character={c}
+                        index={Math.min(i, 12)}
+                        onSelect={handleCardClick}
+                        selectMode={selectMode}
+                        selected={selectedIds.includes(c.id)}
+                        compact={group.key === "supporting"}
+                      />
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </motion.section>
+          )}
         </>
       )}
     </div>

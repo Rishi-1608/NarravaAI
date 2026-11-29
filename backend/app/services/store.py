@@ -15,26 +15,19 @@ from app.services import db
 logger = logging.getLogger(__name__)
 
 
-def create_book(title: str, characters: list[CharacterProfile], num_chunks: int, user_id: int) -> str:
+def create_book(title: str, characters: list[CharacterProfile], num_chunks: int, user_id: int, status: str = "ready") -> str:
     # 1. Enforce MAX_BOOKS_IN_MEMORY limit per user
     user_books = db.get_books_by_user(user_id)
     while len(user_books) >= settings.MAX_BOOKS_IN_MEMORY:
         oldest_book = user_books.pop()  # get_books_by_user returns sorted by created_at DESC, so pop gets oldest
         oldest_id = oldest_book["id"]
         
-        # Delete from DB (foreign keys ON DELETE CASCADE handle chats, groups, etc.)
+        # Delete from DB (ON DELETE CASCADE handles chats, groups, passages, etc.)
         conn = db.get_db_connection()
         cursor = conn.cursor()
-        cursor.execute("DELETE FROM books WHERE id = ?", (oldest_id,))
+        cursor.execute(db._sql("DELETE FROM books WHERE id = ?"), (oldest_id,))
         conn.commit()
         conn.close()
-
-        # Try to delete the Chroma collection too (best-effort)
-        try:
-            from app.services.vector_store import delete_collection
-            delete_collection(oldest_id)
-        except Exception as exc:
-            logger.debug("Failed to delete Chroma collection for %s: %s", oldest_id, exc)
 
         logger.info(
             "Evicted book '%s' (%s) to stay within %d-book limit",
@@ -43,7 +36,7 @@ def create_book(title: str, characters: list[CharacterProfile], num_chunks: int,
 
     # 2. Create the new book
     book_id = uuid.uuid4().hex[:12]
-    db.create_book(book_id, title or "Untitled", num_chunks, user_id)
+    db.create_book(book_id, title or "Untitled", num_chunks, user_id, status=status)
     
     # 3. Store characters
     for c in characters:
@@ -61,13 +54,7 @@ def delete_book(book_id: str, user_id: int) -> bool:
     if not book:
         return False
 
-    db.delete_book(book_id, user_id)
-
-    try:
-        from app.services.vector_store import delete_collection
-        delete_collection(book_id)
-    except Exception as exc:
-        logger.debug("Failed to delete Chroma collection for %s: %s", book_id, exc)
+    db.delete_book(book_id, user_id)  # its passages in book_chunks cascade with it
 
     return True
 

@@ -1,63 +1,71 @@
+import { useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import Icon from "../ui/Icon.jsx";
+import { firstLetter, sealStyle } from "../../lib/characters.js";
+
+const SECTIONS = [
+  ["personality_summary", "Personality & worldview"],
+  ["speech_style", "How they speak"],
+  ["known_backstory", "What the book tells us"],
+  ["key_relationships", "Relationships"],
+];
 
 export default function DossierDrawer({ character, open, onClose }) {
+  useEffect(() => {
+    if (!open) return undefined;
+    const onKey = (e) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
   return (
     <AnimatePresence>
       {open && (
         <>
-          <motion.div
-            className="drawer-scrim"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            onClick={onClose}
-          />
+          <motion.div className="drawer-scrim" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.25 }} onClick={onClose} />
           <motion.aside
-            className="dossier-drawer glass-panel"
-            initial={{ x: "100%" }}
+            className="dossier"
+            style={sealStyle(character.id)}
+            initial={{ x: "104%" }}
             animate={{ x: 0 }}
-            exit={{ x: "100%" }}
-            transition={{ type: "spring", stiffness: 340, damping: 34 }}
+            exit={{ x: "104%" }}
+            transition={{ type: "spring", stiffness: 320, damping: 34 }}
             role="dialog"
-            aria-label={`${character.name} dossier`}
+            aria-modal="true"
+            aria-label={`About ${character.name}`}
           >
-            <div className="dossier-drawer-head">
+            <div className="dossier-top">
               <span className="eyebrow-badge">Character dossier</span>
-              <button className="icon-btn" onClick={onClose} aria-label="Close dossier">
-                <svg viewBox="0 0 16 16" width="14" height="14">
-                  <path d="M3 3l10 10M13 3 3 13" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
-                </svg>
+              <button className="icon-btn" onClick={onClose} aria-label="Close dossier" autoFocus>
+                <Icon name="close" size={16} />
               </button>
             </div>
 
-            <h3>{character.name}</h3>
-            {character.aliases?.length > 0 && (
-              <p className="dossier-aliases">Also known as: {character.aliases.join(", ")}</p>
-            )}
+            <div className="dossier-title">
+              <span className="plate-initial dossier-initial" aria-hidden="true">
+                <span className="foil-text">{firstLetter(character.name)}</span>
+              </span>
+              <div>
+                <h3>{character.name}</h3>
+                {character.aliases?.length > 0 && <p className="dossier-aliases">Also called {character.aliases.join(", ")}</p>}
+              </div>
+            </div>
 
             <dl className="dossier-notes">
-              <div>
-                <dt>Personality &amp; worldview</dt>
-                <dd>{character.personality_summary}</dd>
-              </div>
-              <div>
-                <dt>Speech style &amp; demeanor</dt>
-                <dd>{character.speech_style}</dd>
-              </div>
-              <div>
-                <dt>Known backstory</dt>
-                <dd>{character.known_backstory}</dd>
-              </div>
-              <div>
-                <dt>Key relationships</dt>
-                <dd>{character.key_relationships}</dd>
-              </div>
+              {SECTIONS.map(([key, label], i) =>
+                character[key] ? (
+                  <motion.div key={key} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.15 + i * 0.06, duration: 0.4 }}>
+                    <dt className="label-mono">{label}</dt>
+                    <dd>{character[key]}</dd>
+                  </motion.div>
+                ) : null
+              )}
               {character.unresolved_questions && (
-                <div className="dossier-note-marginal">
-                  <dt>Unspoken narrative dynamics</dt>
+                <motion.div className="dossier-marginalia" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.45, duration: 0.4 }}>
+                  <dt className="label-mono">Between the lines</dt>
                   <dd>{character.unresolved_questions}</dd>
-                </div>
+                  <p className="dossier-hint">The book hints at these but never says. Ask — they'll answer as they would.</p>
+                </motion.div>
               )}
             </dl>
           </motion.aside>

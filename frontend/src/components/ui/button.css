@@ -86,3 +86,10 @@
 @keyframes spin { to { transform: rotate(360deg); } }
 
 .btn-icon { display: inline-flex; }
+
+/* Dark theme: the lapis tokens get lighter for text, so primary fills use a
+   deeper fixed pigment to keep white labels readable. */
+[data-theme="dark"] .btn-primary,
+[data-theme="dark"] .composer-send {
+  background: linear-gradient(155deg, #5b78f5, #3048c4);
+}

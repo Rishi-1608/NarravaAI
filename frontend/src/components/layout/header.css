@@ -1,43 +1,81 @@
 .app-header {
   position: sticky;
   top: 0;
-  z-index: 100;
-  border-bottom: 1px solid var(--surface-glass-border);
+  z-index: 40;
+  background: color-mix(in srgb, var(--bg) 72%, transparent);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+}
+
+/* A gilt hairline that draws itself under the header on load */
+.app-header::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--rule-gilt) 18%, var(--rule-gilt) 82%, transparent);
+  transform-origin: center;
+  animation: ruleDraw 1.1s var(--ease-out) both;
 }
 
 .app-header-inner {
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  padding: var(--space-3) var(--space-5);
   max-width: 1280px;
   margin-inline: auto;
+  padding: 12px var(--space-6);
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
 }
 
 .brand {
   display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 10px;
   flex-shrink: 0;
 }
 
-.brand-mark { display: inline-flex; }
+.brand-mark-field { fill: var(--ink-900); }
+[data-theme="dark"] .brand-mark-field { fill: var(--bg-raised); }
+
+.brand-mark-letter {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-weight: 600;
+  font-size: 19px;
+}
 
 .brand-name {
   font-family: var(--font-display);
-  font-size: 17px;
+  font-style: italic;
   font-weight: 500;
+  font-size: 21px;
   letter-spacing: -0.01em;
+  color: var(--ink-900);
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.brand-ai {
+  font-family: var(--font-mono);
+  font-style: normal;
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  color: var(--amber-500);
+  transform: translateY(-6px);
 }
 
 .breadcrumbs {
-  flex: 1;
   display: flex;
   align-items: center;
+  gap: var(--space-2);
   min-width: 0;
-  font-size: 13px;
-  color: var(--ink-500);
   overflow: hidden;
+  padding-left: var(--space-6);
+  border-left: 1px solid var(--border);
 }
 
 .breadcrumb-item {
@@ -45,89 +83,104 @@
   align-items: center;
   gap: var(--space-2);
   min-width: 0;
+  font-size: var(--text-sm);
+}
+
+.breadcrumb-item button,
+.breadcrumb-current {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 260px;
 }
 
 .breadcrumb-item button {
   color: var(--ink-500);
-  transition: color var(--dur-fast);
-  white-space: nowrap;
+  padding: 4px 6px;
+  border-radius: var(--radius-sm);
+  transition: color var(--dur-fast), background-color var(--dur-fast);
 }
-.breadcrumb-item button:hover { color: var(--signal-600); }
+.breadcrumb-item button:hover { color: var(--ink-900); background: var(--bg-sunken); }
 
 .breadcrumb-current {
+  font-family: var(--font-display);
+  font-style: italic;
+  font-size: 15px;
   color: var(--ink-900);
-  font-weight: 600;
+}
+
+.breadcrumb-sep { color: var(--amber-500); font-size: 12px; opacity: 0.8; }
+
+.app-header-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.cmdk-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px 7px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  color: var(--ink-500);
+  font-size: var(--text-sm);
+  transition: border-color var(--dur-fast), color var(--dur-fast);
+}
+.cmdk-hint:hover { border-color: var(--border-strong); color: var(--ink-900); }
+
+.cmdk-hint kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 3px 6px;
+  border-radius: 5px;
+  background: var(--bg-sunken);
+  color: var(--ink-500);
+}
+
+.header-user {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 4px 4px 4px;
+  border-radius: var(--radius-full);
+  border: 1px solid var(--border);
+}
+
+.header-user-seal { width: 28px; height: 28px; font-size: 12px; }
+
+.header-username {
+  font-size: var(--text-sm);
+  font-weight: 500;
+  color: var(--ink-700);
+  max-width: 140px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.breadcrumb-sep { color: var(--ink-200); margin-inline: 2px; }
-
-.app-header-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--space-4);
-  flex-shrink: 0;
-}
-
-.cmdk-hint {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 6px 10px;
-  border-radius: var(--radius-full);
-  border: 1px solid var(--border);
-  font-size: 12.5px;
+.header-logout {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
   color: var(--ink-500);
-  transition: border-color var(--dur-fast), color var(--dur-fast);
-}
-.cmdk-hint:hover { border-color: var(--signal-500); color: var(--signal-600); }
-.cmdk-hint kbd {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  background: var(--bg-sunken);
-  padding: 1px 6px;
-  border-radius: 5px;
-}
-
-@media (max-width: 720px) {
-  .cmdk-hint span { display: none; }
-  .brand-name { display: none; }
-}
-
-.header-user-menu {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  padding: 4px 10px 4px 14px;
-  background: var(--bg-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-full);
-  font-size: 13px;
-}
-
-.header-username {
-  font-family: var(--font-body);
-  font-weight: 600;
-  color: var(--ink-700);
-}
-
-.btn-logout {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: none;
-  border: none;
-  color: var(--ink-500);
-  cursor: pointer;
-  padding: 4px;
-  border-radius: var(--radius-sm);
   transition: color var(--dur-fast), background-color var(--dur-fast);
 }
+.header-logout:hover { color: var(--danger-500); background: var(--danger-100); }
 
-.btn-logout:hover {
-  color: var(--danger-500);
-  background-color: var(--danger-100);
+@media (max-width: 860px) {
+  .cmdk-hint span, .cmdk-hint kbd { display: none; }
+  .header-username { display: none; }
+  .breadcrumbs { padding-left: var(--space-3); }
 }
 
+@media (max-width: 560px) {
+  .app-header-inner { padding-inline: var(--space-4); gap: var(--space-3); }
+  .brand-name { display: none; }
+  .cmdk-hint { display: none; }
+  .breadcrumb-item button, .breadcrumb-current { max-width: 120px; }
+}

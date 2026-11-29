@@ -8,6 +8,7 @@ import "./styles/tokens.css";
 import "./styles/animations.css";
 import "./styles/base.css";
 import "./styles/app-shell.css";
+import "./styles/surfaces.css";
 import "./components/ui/skeleton.css";
 
 ReactDOM.createRoot(document.getElementById("root")).render(

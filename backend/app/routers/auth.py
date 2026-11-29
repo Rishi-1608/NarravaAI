@@ -19,7 +19,7 @@ def hash_password(password: str) -> str:
 def verify_password(password: str, hashed: str) -> bool:
     return bcrypt.checkpw(password.encode("utf-8"), hashed.encode("utf-8"))
 
-async def get_current_user(authorization: str = Depends(api_key_header)):
+def get_current_user(authorization: str = Depends(api_key_header)):
     if not authorization:
         raise HTTPException(status_code=401, detail="Authentication credentials were not provided.")
     
@@ -33,7 +33,7 @@ async def get_current_user(authorization: str = Depends(api_key_header)):
     return user
 
 @router.post("/signup", response_model=UserAuthResponse)
-async def signup(body: UserAuthRequest):
+def signup(body: UserAuthRequest):
     username = body.username.strip()
     password = body.password
     
@@ -58,7 +58,7 @@ async def signup(body: UserAuthRequest):
     return UserAuthResponse(token=token, user_id=user_id, username=username)
 
 @router.post("/login", response_model=UserAuthResponse)
-async def login(body: UserAuthRequest):
+def login(body: UserAuthRequest):
     username = body.username.strip()
     password = body.password
     
@@ -76,7 +76,7 @@ async def login(body: UserAuthRequest):
     return UserAuthResponse(token=token, user_id=user["id"], username=username)
 
 @router.post("/logout")
-async def logout(authorization: str = Depends(api_key_header)):
+def logout(authorization: str = Depends(api_key_header)):
     if authorization:
         token = authorization
         if authorization.startswith("Bearer "):
@@ -85,5 +85,5 @@ async def logout(authorization: str = Depends(api_key_header)):
     return {"status": "logged out"}
 
 @router.get("/me", response_model=UserResponse)
-async def get_me(current_user: dict = Depends(get_current_user)):
+def get_me(current_user: dict = Depends(get_current_user)):
     return UserResponse(user_id=current_user["id"], username=current_user["username"])

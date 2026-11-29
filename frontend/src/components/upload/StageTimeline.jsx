@@ -1,14 +1,18 @@
 import { motion } from "framer-motion";
 import AnimatedCounter from "../ui/AnimatedCounter.jsx";
+import Icon from "../ui/Icon.jsx";
 
+// A real sequence, so the steps are numbered.
 const STAGES = [
-  { key: "upload", label: "Uploading manuscript" },
-  { key: "read", label: "Discovering character profiles" },
-  { key: "index", label: "Indexing passages into memory" },
+  { key: "upload", label: "Uploading the PDF" },
+  { key: "reading", label: "Reading every page" },
+  { key: "characters", label: "Reading every chapter · characters join your shelf as they're found" },
+  { key: "indexing", label: "Indexing passages so characters can quote them" },
 ];
 
 export default function StageTimeline({ stage, progress }) {
-  const currentIndex = STAGES.findIndex((s) => s.key === stage);
+  // "done" marks every step complete.
+  const currentIndex = stage === "done" ? STAGES.length : STAGES.findIndex((s) => s.key === stage);
 
   return (
     <ol className="stage-timeline">
@@ -20,31 +24,24 @@ export default function StageTimeline({ stage, progress }) {
             className={`stage-row stage-${state}`}
             initial={{ opacity: 0, x: -8 }}
             animate={{ opacity: 1, x: 0 }}
-            transition={{ duration: 0.3, delay: i * 0.06, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.35, delay: i * 0.07, ease: [0.16, 1, 0.3, 1] }}
           >
             <span className="stage-dot">
               {state === "done" ? (
-                <motion.svg
-                  viewBox="0 0 16 16"
-                  width="10"
-                  height="10"
-                  initial={{ scale: 0 }}
-                  animate={{ scale: 1 }}
-                  transition={{ type: "spring", stiffness: 500, damping: 20 }}
-                >
-                  <path d="M2 8l4 4 8-8" stroke="white" strokeWidth="2.4" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-                </motion.svg>
+                <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: "spring", stiffness: 500, damping: 20 }}>
+                  <Icon name="check" size={11} strokeWidth={2.4} />
+                </motion.span>
               ) : (
-                i + 1
+                <span className="stage-num">{i + 1}</span>
               )}
             </span>
             <span className="stage-label">{s.label}</span>
-            {s.key === "upload" && state === "active" && (
+            {state === "active" && progress != null && (
               <span className="stage-pct">
                 <AnimatedCounter value={progress} suffix="%" />
               </span>
             )}
-            {state === "active" && s.key !== "upload" && <span className="stage-spinner" aria-hidden="true" />}
+            {state === "active" && progress == null && <span className="stage-spinner" aria-hidden="true" />}
           </motion.li>
         );
       })}

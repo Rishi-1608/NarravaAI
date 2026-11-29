@@ -6,3 +6,4 @@ data/chroma/*
 data/uploads/*
 !data/chroma/.gitkeep
 !data/uploads/.gitkeep
+data/models/

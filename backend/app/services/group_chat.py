@@ -24,7 +24,7 @@ import logging
 from app.core.config import settings
 from app.models.schemas import CharacterProfile
 from app.services import store, vector_store
-from app.services.groq_client import chat_completion
+from app.services.llm_client import chat_completion
 
 logger = logging.getLogger(__name__)
 
@@ -126,6 +126,7 @@ def _decide_speakers(
             user_prompt=f"Newest message from the user: {user_message}",
             temperature=0.4,
             max_tokens=150,
+            task="router",
             json_mode=True,
         )
         parsed = json.loads(raw)
@@ -169,7 +170,7 @@ def generate_group_reply(
 
         chunks = vector_store.query_for_character(
             book_id=book_id,
-            character_id=character.id,
+            names=[character.name, *character.aliases],
             query_text=user_message,
             top_k=settings.RETRIEVAL_TOP_K,
         )
@@ -205,6 +206,7 @@ def generate_group_reply(
             user_prompt=f"User says: {user_message}",
             temperature=0.85,
             max_tokens=300,
+            task="group_chat",
         )
 
         turn_transcript.append(f"{character.name}: {reply}")
@@ -252,7 +254,7 @@ def generate_group_reply_v2(
 
         chunks = vector_store.query_for_character(
             book_id=character.book_id or "",
-            character_id=character.id,
+            names=[character.name, *character.aliases],
             query_text=user_message,
             top_k=settings.RETRIEVAL_TOP_K,
         )
@@ -298,6 +300,7 @@ def generate_group_reply_v2(
             user_prompt=f"User says: {user_message}",
             temperature=0.85,
             max_tokens=300,
+            task="group_chat",
         )
 
         turn_transcript.append(f"{character.name}: {reply}")

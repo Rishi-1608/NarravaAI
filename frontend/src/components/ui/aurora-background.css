@@ -6,52 +6,79 @@
   pointer-events: none;
 }
 
-.aurora-blob {
+.lamp {
   position: absolute;
   border-radius: 50%;
-  filter: blur(64px);
-  opacity: 0.5;
-  will-change: transform;
-  transform: translate3d(var(--px, 0), var(--py, 0), 0);
-  transition: transform 400ms var(--ease-out);
-  animation: auroraDrift 22s ease-in-out infinite;
+  will-change: transform, opacity;
+  animation: lampBreath 14s ease-in-out infinite;
 }
 
-[data-theme="dark"] .aurora-blob { opacity: 0.32; }
-
-.aurora-blob-signal {
-  width: 46vw; height: 46vw;
-  max-width: 640px; max-height: 640px;
-  top: -14%; left: -10%;
-  background: radial-gradient(circle, var(--signal-500), transparent 70%);
+/* Warm reading lamp overhead */
+.lamp-gilt {
+  width: 90vw;
+  height: 70vh;
+  max-width: 1200px;
+  top: -38vh;
+  left: 50%;
+  margin-left: min(-45vw, -600px);
+  background: radial-gradient(ellipse at center,
+      color-mix(in srgb, var(--amber-500) 34%, transparent) 0%,
+      color-mix(in srgb, var(--amber-500) 10%, transparent) 40%,
+      transparent 70%);
 }
 
-.aurora-blob-amber {
-  width: 34vw; height: 34vw;
-  max-width: 480px; max-height: 480px;
-  bottom: -12%; right: -6%;
-  background: radial-gradient(circle, var(--amber-500), transparent 70%);
-  animation-duration: 26s;
-  animation-delay: -8s;
+/* Cool lapis pooling below */
+.lamp-lapis {
+  width: 70vw;
+  height: 70vw;
+  max-width: 900px;
+  max-height: 900px;
+  bottom: -40%;
+  left: -18%;
+  background: radial-gradient(circle,
+      color-mix(in srgb, var(--signal-500) 26%, transparent) 0%,
+      transparent 66%);
+  animation-duration: 19s;
+  animation-delay: -6s;
 }
 
-.aurora-blob-soft {
-  width: 30vw; height: 30vw;
-  max-width: 420px; max-height: 420px;
-  top: 30%; right: 18%;
-  background: radial-gradient(circle, var(--signal-300), transparent 72%);
-  opacity: 0.28;
-  animation-duration: 30s;
-  animation-delay: -14s;
+[data-theme="light"] .lamp-gilt { opacity: 0.7; }
+[data-theme="light"] .lamp-lapis { opacity: 0.55; }
+
+.lamp-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 30%, transparent 55%, color-mix(in srgb, var(--bg-sunken) 70%, transparent) 100%);
 }
-[data-theme="dark"] .aurora-blob-soft { opacity: 0.18; }
+
+.motes { position: absolute; inset: 0; }
+
+.mote {
+  position: absolute;
+  bottom: -10px;
+  border-radius: 50%;
+  background: var(--amber-300);
+  box-shadow: 0 0 6px var(--amber-500);
+  opacity: 0;
+  animation-name: moteRise;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+[data-theme="light"] .mote { background: var(--amber-500); box-shadow: none; }
 
 .aurora-grain {
   position: absolute;
   inset: 0;
-  opacity: 0.035;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='120'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  opacity: 0.05;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
+[data-theme="light"] .aurora-grain { opacity: 0.09; mix-blend-mode: multiply; }
 
-.aurora-compact .aurora-blob { opacity: 0.28; }
-[data-theme="dark"] .aurora-compact .aurora-blob { opacity: 0.18; }
+/* Chat screens: quieter light so the script is the focus */
+.aurora-compact .lamp { opacity: 0.5; }
+.aurora-compact .motes { opacity: 0.4; }
+
+@media (prefers-reduced-motion: reduce) {
+  .motes { display: none; }
+}

@@ -1,62 +1,62 @@
 import { motion } from "framer-motion";
+import Icon from "../ui/Icon.jsx";
+import { firstLetter, sealStyle } from "../../lib/characters.js";
 
-const PALETTES = [
-  ["#5B4FE8", "#8B7FFF"],
-  ["#D89A3D", "#F2CD8A"],
-  ["#1F9C82", "#6FD4B7"],
-  ["#E1483D", "#F0968E"],
-];
+export default function CharacterCard({ character, index, onSelect, selectMode = false, selected = false, compact = false }) {
+  const onPointerMove = (e) => {
+    const el = e.currentTarget;
+    const r = el.getBoundingClientRect();
+    el.style.setProperty("--fx", `${((e.clientX - r.left) / r.width) * 100}%`);
+    el.style.setProperty("--fy", `${((e.clientY - r.top) / r.height) * 100}%`);
+  };
 
-function initials(name) {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase())
-    .join("");
-}
-
-function paletteFor(id) {
-  let hash = 0;
-  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-  return PALETTES[hash % PALETTES.length];
-}
-
-export default function CharacterCard({ character, index, onSelect, selectMode = false, selected = false }) {
-  const [from, to] = paletteFor(character.id);
+  const name = character.name;
+  // A short voice tag ("Measured", "Blunt") — but not non-answers like
+  // "Not directly quoted", which non-fiction profiles often produce.
+  const voice = (character.speech_style || "").split(/[.,;:(]/)[0].trim();
+  const showVoice = voice && voice.length <= 32 && !/\b(not|no|never|unknown|n\/a|quoted|shown|speech is)\b/i.test(voice);
 
   return (
     <motion.button
-      className={`character-card ${selectMode ? "is-select-mode" : ""} ${selected ? "is-selected" : ""}`}
+      className={`plate ${compact ? "is-compact" : ""} ${selectMode ? "is-select-mode" : ""} ${selected ? "is-selected" : ""}`}
+      style={sealStyle(character.id)}
       onClick={() => onSelect(character.id)}
-      initial={{ opacity: 0, y: 22, scale: 0.96 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.42, delay: index * 0.06, ease: [0.16, 1, 0.3, 1] }}
+      onPointerMove={onPointerMove}
+      aria-pressed={selectMode ? selected : undefined}
+      initial={{ opacity: 0, y: 26, rotateX: -8 }}
+      animate={{ opacity: 1, y: 0, rotateX: 0 }}
+      transition={{ duration: 0.6, delay: 0.08 + index * 0.06, ease: [0.16, 1, 0.3, 1] }}
       whileHover={{ y: -4 }}
-      whileTap={{ scale: 0.98 }}
+      whileTap={{ scale: 0.985 }}
     >
-      <span className="character-avatar" style={{ background: `linear-gradient(155deg, ${from}, ${to})` }}>
-        {initials(character.name)}
-      </span>
-      <span className="character-copy">
-        <span className="character-name">{character.name}</span>
-        <span className="character-snippet">{character.personality_summary}</span>
-      </span>
-      {selectMode ? (
-        <span className={`character-card-checkbox ${selected ? "is-checked" : ""}`} aria-hidden="true">
-          {selected && (
-            <svg viewBox="0 0 16 16" width="11" height="11">
-              <path d="M3 8.5l3.2 3L13 4" stroke="white" strokeWidth="2" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
+      <span className="plate-foil" aria-hidden="true" />
+      <span className="plate-body">
+        <span className="plate-head">
+          <span className="plate-initial" aria-hidden="true">
+            <span className="foil-text">{firstLetter(name)}</span>
+          </span>
+          <span className="plate-name">{name}</span>
+        </span>
+
+        {character.aliases?.length > 0 && (
+          <span className="plate-aliases">also {character.aliases.slice(0, 2).join(", ")}</span>
+        )}
+
+        <span className="plate-summary">{character.personality_summary}</span>
+
+        <span className="plate-foot">
+          <span className="label-mono plate-voice">{showVoice ? voice : ""}</span>
+          {selectMode ? (
+            <span className={`plate-check ${selected ? "is-checked" : ""}`} aria-hidden="true">
+              {selected && <Icon name="check" size={12} strokeWidth={2.4} />}
+            </span>
+          ) : (
+            <span className="plate-cta" aria-hidden="true">
+              Talk <Icon name="send" size={13} />
+            </span>
           )}
         </span>
-      ) : (
-        <span className="character-card-arrow" aria-hidden="true">
-          <svg viewBox="0 0 16 16" width="14" height="14">
-            <path d="M4 8h8m0 0-3-3m3 3-3 3" stroke="currentColor" strokeWidth="1.6" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </span>
-      )}
+      </span>
     </motion.button>
   );
 }

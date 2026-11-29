@@ -1,17 +1,24 @@
 import { useEffect, useRef, useState } from "react";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import { sendMessage, fetchChatHistory, ApiError } from "../../lib/api.js";
 import { useToast } from "../../context/ToastContext.jsx";
 import { useSpeech } from "../../hooks/useSpeech.js";
+import { sealStyle, initials } from "../../lib/characters.js";
 import CharacterRail from "./CharacterRail.jsx";
 import MessageBubble from "./MessageBubble.jsx";
 import TypingIndicator from "./TypingIndicator.jsx";
 import Composer from "./Composer.jsx";
 import DossierDrawer from "./DossierDrawer.jsx";
-import ScenarioSelector from "./ScenarioSelector.jsx";
-import EmptyState from "../ui/EmptyState.jsx";
+import ScenarioSelector, { ScenarioBanner } from "./ScenarioSelector.jsx";
+import Icon from "../ui/Icon.jsx";
 import Fab from "../ui/Fab.jsx";
 import "./chat-page.css";
+
+const STARTERS = [
+  "What do you want most, and what's stopping you?",
+  "Who in your story do you trust least?",
+  "Tell me about the moment everything changed.",
+];
 
 export default function ChatPage({ bookId, characters, character, messages, onNewMessages, onSelectCharacter, onBackToLibrary }) {
   const toast = useToast();
@@ -20,7 +27,7 @@ export default function ChatPage({ bookId, characters, character, messages, onNe
   const [sending, setSending] = useState(false);
   const [error, setError] = useState(null);
   const [dossierOpen, setDossierOpen] = useState(false);
-  const [showScrollTop, setShowScrollTop] = useState(false);
+  const [showJump, setShowJump] = useState(false);
   const [activeScenario, setActiveScenario] = useState(null);
   const scrollRef = useRef(null);
 
@@ -30,25 +37,23 @@ export default function ChatPage({ bookId, characters, character, messages, onNe
     setActiveScenario(null);
   }, [character.id]);
 
-  // Reload chat history when scenario changes
+  // Load history for this character (and the active what-if scenario).
   useEffect(() => {
     let cancelled = false;
-    (async () => {
-      try {
-        const history = await fetchChatHistory(bookId, character.id, activeScenario);
+    fetchChatHistory(bookId, character.id, activeScenario)
+      .then((history) => {
         if (cancelled) return;
-        const mapped = history.map((h) => ({
-          role: h.role,
-          content: h.content,
-          id: crypto.randomUUID(),
-        }));
-        onNewMessages(character.id, mapped);
-      } catch (e) {
-        if (!cancelled) console.error("Failed to load scenario history:", e);
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [activeScenario, character.id]);
+        onNewMessages(
+          character.id,
+          history.map((h) => ({ role: h.role, content: h.content, id: crypto.randomUUID() }))
+        );
+      })
+      .catch((e) => !cancelled && console.error("Failed to load history:", e));
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeScenario, character.id, bookId]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
@@ -57,16 +62,13 @@ export default function ChatPage({ bookId, characters, character, messages, onNe
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return undefined;
-    const onScroll = () => setShowScrollTop(el.scrollTop > 320);
-    el.addEventListener("scroll", onScroll);
+    const onScroll = () => setShowJump(el.scrollHeight - el.scrollTop - el.clientHeight > 400);
+    el.addEventListener("scroll", onScroll, { passive: true });
     return () => el.removeEventListener("scroll", onScroll);
   }, []);
 
-  const handleSend = async (e) => {
-    e.preventDefault();
-    const text = draft.trim();
+  const send = async (text) => {
     if (!text || sending) return;
-
     setError(null);
     setDraft("");
     setSending(true);
@@ -75,125 +77,112 @@ export default function ChatPage({ bookId, characters, character, messages, onNe
 
     try {
       const res = await sendMessage(bookId, character.id, text, activeScenario);
-      const replyMsg = {
-        role: "assistant",
-        content: res.reply,
-        chunks: res.used_context_chunks,
-        id: crypto.randomUUID(),
-      };
+      const replyMsg = { role: "assistant", content: res.reply, chunks: res.used_context_chunks, id: crypto.randomUUID(), fresh: true };
       onNewMessages(character.id, [...messages, userMsg, replyMsg]);
-
-      if (speech.autoSpeak) {
-        speech.speak(replyMsg.id, res.reply, character.name, character.personality_summary);
-      }
+      if (speech.autoSpeak) speech.speak(replyMsg.id, res.reply, character.name, character.personality_summary);
     } catch (e2) {
-      const msg = e2 instanceof ApiError ? e2.message : "Message delivery failed.";
+      const msg = e2 instanceof ApiError ? e2.message : "Your message didn't reach the server. Check the connection and send it again.";
       setError(msg);
-      toast.error(msg, "Message not sent");
+      setDraft(text); // give the words back so nothing is lost
     } finally {
       setSending(false);
     }
   };
 
+  const handleSend = (e) => {
+    e.preventDefault();
+    send(draft.trim());
+  };
+
   return (
-    <div className="chat-page">
-      <CharacterRail
-        characters={characters}
-        activeId={character.id}
-        onSelect={onSelectCharacter}
-        onBackToLibrary={onBackToLibrary}
-      />
+    <div className="chat" style={sealStyle(character.id)}>
+      <CharacterRail characters={characters} activeId={character.id} onSelect={onSelectCharacter} onBackToLibrary={onBackToLibrary} />
 
       <section className="chat-panel">
-        <motion.header
-          className="chat-header"
-          initial={{ opacity: 0, y: -8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.3 }}
-          key={character.id}
-        >
-          <div className="chat-header-id">
-            <span className="chat-header-avatar">{character.name[0]}</span>
-            <div>
+        <motion.header key={character.id} className="chat-head" initial={{ opacity: 0, y: -8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}>
+          <div className="chat-head-id">
+            <span className="seal chat-head-seal">{initials(character.name)}</span>
+            <div className="chat-head-copy">
               <h2>{character.name}</h2>
-              <p className="chat-header-style">{character.speech_style}</p>
+              <p>{character.speech_style}</p>
             </div>
           </div>
-          <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-            <ScenarioSelector
-              activeScenario={activeScenario}
-              onScenarioChange={setActiveScenario}
-            />
+          <div className="chat-head-actions">
+            <ScenarioSelector activeScenario={activeScenario} onScenarioChange={setActiveScenario} />
             {speech.isSupported && (
               <button
-                className={`dossier-toggle ${speech.autoSpeak ? "active" : ""}`}
+                className={`tool-btn ${speech.autoSpeak ? "is-on" : ""}`}
                 onClick={speech.toggleAutoSpeak}
-                title={speech.autoSpeak ? "Voice output enabled (click to disable)" : "Enable voice output"}
-                style={{ fontSize: "13px" }}
+                aria-pressed={speech.autoSpeak}
+                title={speech.autoSpeak ? "Replies are read aloud" : "Read replies aloud"}
               >
-                {speech.autoSpeak ? "🔊 Voice ON" : "🔇 Voice OFF"}
+                <Icon name={speech.autoSpeak ? "speaker" : "speakerOff"} size={15} />
+                <span>Voice</span>
               </button>
             )}
-            <button className="dossier-toggle" onClick={() => setDossierOpen((v) => !v)}>
-              {dossierOpen ? "Close dossier" : "Dossier"}
+            <button className={`tool-btn ${dossierOpen ? "is-on" : ""}`} onClick={() => setDossierOpen((v) => !v)} aria-expanded={dossierOpen}>
+              <Icon name="scroll" size={15} />
+              <span>Dossier</span>
             </button>
           </div>
         </motion.header>
 
+        <ScenarioBanner scenario={activeScenario} onClear={() => setActiveScenario(null)} />
+
         <div className="chat-body">
           <div className="chat-scroll" ref={scrollRef}>
-            {messages.length === 0 && (
-              <EmptyState
-                icon="💬"
-                title={`Say hello to ${character.name}`}
-                description={`Ask about their past, their motives, or the relationships and secrets implied by the story.`}
-              />
-            )}
+            <div className="script">
+              {messages.length === 0 && !sending && (
+                <motion.div className="script-opening" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.6 }}>
+                  <span className="label-mono">Scene opens</span>
+                  <p className="script-opening-title">
+                    <em>{character.name}</em> is listening.
+                  </p>
+                  <p className="script-opening-sub">Ask about their past, their motives, or what the book only hints at.</p>
+                  <div className="starters">
+                    {STARTERS.map((s) => (
+                      <button key={s} className="starter" onClick={() => send(s)}>
+                        {s}
+                      </button>
+                    ))}
+                  </div>
+                </motion.div>
+              )}
 
-            {messages.map((m) => (
-              <MessageBubble
-                key={m.id}
-                message={m}
-                isSupported={speech.isSupported}
-                isSpeaking={speech.speakingId === m.id && speech.isPlaying}
-                onSpeak={() => speech.speak(m.id, m.content, character.name, character.personality_summary)}
-              />
-            ))}
+              {messages.map((m) => (
+                <MessageBubble
+                  key={m.id}
+                  message={m}
+                  speakerName={character.name}
+                  speakerKey={character.id}
+                  isSupported={speech.isSupported}
+                  isSpeaking={speech.speakingId === m.id && speech.isPlaying}
+                  onSpeak={() => speech.speak(m.id, m.content, character.name, character.personality_summary)}
+                />
+              ))}
 
-            {sending && (
-              <div className="bubble-row assistant">
-                <div className="bubble assistant is-thinking">
-                  <TypingIndicator />
-                </div>
-              </div>
-            )}
+              <AnimatePresence>{sending && <TypingIndicator key="typing" name={character.name} sealKey={character.id} />}</AnimatePresence>
+            </div>
           </div>
 
           <Fab
-            show={showScrollTop}
-            onClick={() => scrollRef.current?.scrollTo({ top: 0, behavior: "smooth" })}
-            label="Scroll to top"
-            position="fixed"
-            icon={
-              <svg viewBox="0 0 16 16" width="14" height="14">
-                <path d="M8 13V3m0 0L3.5 7.5M8 3l4.5 4.5" stroke="currentColor" strokeWidth="1.8" fill="none" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            }
+            show={showJump}
+            onClick={() => scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" })}
+            label="Jump to latest"
+            icon={<Icon name="arrowUp" size={15} style={{ transform: "rotate(180deg)" }} />}
           />
 
-          {error && (
-            <div className="chat-error" role="alert">
-              {error}
-            </div>
-          )}
-
-          <Composer
-            value={draft}
-            onChange={setDraft}
-            onSubmit={handleSend}
-            disabled={sending}
-            characterName={character.name}
-          />
+          <div className="chat-foot">
+            {error && (
+              <div className="chat-error" role="alert">
+                <span>{error}</span>
+                <button onClick={() => setError(null)} aria-label="Dismiss">
+                  <Icon name="close" size={13} />
+                </button>
+              </div>
+            )}
+            <Composer value={draft} onChange={setDraft} onSubmit={handleSend} disabled={sending} characterName={character.name.split(" ")[0]} />
+          </div>
         </div>
       </section>
 

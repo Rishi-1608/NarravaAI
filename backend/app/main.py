@@ -73,7 +73,7 @@ async def health_check():
 # Debug / monitoring endpoint — shows current RSS.  Only enabled when
 # the DEBUG_MEMORY env var is set (safe to leave off in production).
 # ---------------------------------------------------------------------------
-if os.getenv("DEBUG_MEMORY", "1"):  # enabled by default for now
+if os.getenv("DEBUG_MEMORY", "").lower() in ("1", "true", "yes"):  # off unless explicitly enabled
 
     @app.get("/debug/memory", tags=["meta"])
     async def debug_memory():
@@ -93,6 +93,12 @@ if os.getenv("DEBUG_MEMORY", "1"):  # enabled by default for now
 async def _log_startup_memory():
     from app.services import db
     db.init_db()
+    if settings.WARM_EMBEDDER_ON_STARTUP:
+        import threading
+        from app.services import vector_store
+        threading.Thread(target=vector_store.warm_up, name="embedder-warmup", daemon=True).start()
+        from app.services import llm_client
+        threading.Thread(target=llm_client.warm_up_local, name="ollama-warmup", daemon=True).start()
     from app.services.memory_guard import log_memory
     log_memory("startup")
     logger.info(

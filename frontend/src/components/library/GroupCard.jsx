@@ -1,52 +1,26 @@
 import { motion } from "framer-motion";
-
-const PALETTES = [
-  ["#5B4FE8", "#8B7FFF"],
-  ["#D89A3D", "#F2CD8A"],
-  ["#1F9C82", "#6FD4B7"],
-  ["#E1483D", "#F0968E"],
-];
-
-function initials(name) {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase())
-    .join("");
-}
-
-function paletteFor(id) {
-  let hash = 0;
-  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
-  return PALETTES[hash % PALETTES.length];
-}
+import { initials, sealStyle } from "../../lib/characters.js";
 
 export default function GroupCard({ group, memberNames, index, onSelect }) {
+  const ids = group.character_ids || [];
   return (
     <motion.button
-      className="group-card"
+      className="scene-card"
       onClick={() => onSelect(group.group_id)}
-      initial={{ opacity: 0, y: 22, scale: 0.96 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.42, delay: index * 0.06, ease: [0.16, 1, 0.3, 1] }}
-      whileHover={{ y: -4 }}
-      whileTap={{ scale: 0.98 }}
+      initial={{ opacity: 0, y: 16 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.5, delay: index * 0.05, ease: [0.16, 1, 0.3, 1] }}
+      whileHover={{ y: -3 }}
     >
-      <span className="group-card-avatars">
-        {group.character_ids.slice(0, 3).map((id) => {
-          const [from, to] = paletteFor(id);
-          return (
-            <span key={id} className="group-card-avatar" style={{ background: `linear-gradient(155deg, ${from}, ${to})` }}>
-              {initials(memberNames[id] || "?")}
-            </span>
-          );
-        })}
+      <span className="scene-seals" aria-hidden="true">
+        {ids.slice(0, 4).map((id) => (
+          <span key={id} className="seal scene-seal" style={sealStyle(id)}>
+            {initials(memberNames[id] || id)}
+          </span>
+        ))}
       </span>
-      <span className="group-card-copy">
-        <span className="group-card-name">{group.name}</span>
-        <span className="group-card-members">{group.character_ids.map((id) => memberNames[id]).join(", ")}</span>
-      </span>
+      <span className="scene-name">{group.name}</span>
+      <span className="scene-members">{ids.map((id) => memberNames[id] || id).join(" · ")}</span>
     </motion.button>
   );
 }

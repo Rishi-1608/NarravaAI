@@ -3,8 +3,11 @@ import { motion } from "framer-motion";
 import { login, signup, ApiError } from "../../lib/api.js";
 import { useToast } from "../../context/ToastContext.jsx";
 import Button from "../ui/Button.jsx";
-import InkUnderline from "../ui/InkUnderline.jsx";
+import Icon from "../ui/Icon.jsx";
+import ScriptDemo from "./ScriptDemo.jsx";
 import "./auth-page.css";
+
+const ease = [0.16, 1, 0.3, 1];
 
 export default function AuthPage({ onAuthSuccess }) {
   const toast = useToast();
@@ -20,38 +23,22 @@ export default function AuthPage({ onAuthSuccess }) {
     const u = username.trim();
     const p = password;
 
-    if (!u || !p) {
-      setError("Please fill in all fields.");
-      return;
-    }
-
-    if (u.length < 3) {
-      setError("Username must be at least 3 characters.");
-      return;
-    }
-
-    if (p.length < 6) {
-      setError("Password must be at least 6 characters.");
-      return;
-    }
+    if (!u || !p) return setError("Enter a username and password.");
+    if (u.length < 3) return setError("Usernames need at least 3 characters.");
+    if (p.length < 6) return setError("Passwords need at least 6 characters.");
 
     setError(null);
     setLoading(true);
-
     try {
-      let result;
-      if (isLogin) {
-        result = await login(u, p);
-        toast.success(`Welcome back, ${result.username}!`, "Logged in");
-      } else {
-        result = await signup(u, p);
-        toast.success(`Account created successfully as ${result.username}!`, "Signed up");
-      }
+      const result = isLogin ? await login(u, p) : await signup(u, p);
+      toast.success(
+        isLogin ? `Welcome back, ${result.username}.` : `Your shelf is ready, ${result.username}.`,
+        isLogin ? "Signed in" : "Account created"
+      );
       onAuthSuccess(result);
     } catch (err) {
-      const msg = err instanceof ApiError ? err.message : "Authentication failed.";
+      const msg = err instanceof ApiError ? err.message : "Couldn't reach the server. Check that the backend is running.";
       setError(msg);
-      toast.error(msg, isLogin ? "Login failed" : "Sign up failed");
     } finally {
       setLoading(false);
     }
@@ -60,111 +47,104 @@ export default function AuthPage({ onAuthSuccess }) {
   const toggleMode = () => {
     setIsLogin((prev) => !prev);
     setError(null);
-    setUsername("");
     setPassword("");
   };
 
   return (
-    <div className="auth-container">
-      <motion.div
-        className="auth-card-wrapper"
-        initial={{ opacity: 0, y: 30 }}
+    <div className="auth-spread">
+      <motion.section
+        className="auth-folio auth-folio-left"
+        initial={{ opacity: 0, y: 24 }}
         animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.6, ease: [0.16, 1, 0.3, 1] }}
+        transition={{ duration: 0.8, ease }}
       >
-        <div className="auth-brand">
-          <span className="auth-logo-badge">NarravaAI</span>
-          <h1 className="auth-title">
-            {isLogin ? "Sign in to" : "Create an"} <em>Account</em>
-          </h1>
-          <InkUnderline width={120} delay={300} className="auth-underline" />
-          <p className="auth-subtitle">
-            {isLogin
-              ? "Access your novels, characters, and conversation logs."
-              : "Start indexing your novel manuscripts and chat with their characters."}
+        <span className="eyebrow-badge">Novels, given a voice</span>
+        <h1 className="auth-headline">
+          Every book is full of people waiting to be <em className="foil-text">asked.</em>
+        </h1>
+        <p className="auth-lede">
+          Upload a novel. NarravaAI reads it, finds its cast, and lets you question any of them —
+          in their own voice, grounded in the pages they live on.
+        </p>
+        <ScriptDemo />
+      </motion.section>
+
+      <motion.section
+        className="auth-folio auth-folio-right"
+        initial={{ opacity: 0, y: 24 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.8, delay: 0.12, ease }}
+      >
+        <div className="bookplate auth-plate">
+          <span className="bookplate-corner tl" aria-hidden="true" />
+          <span className="bookplate-corner tr" aria-hidden="true" />
+          <span className="bookplate-corner bl" aria-hidden="true" />
+          <span className="bookplate-corner br" aria-hidden="true" />
+
+          <p className="label-mono auth-plate-label">Ex libris</p>
+          <h2 className="auth-plate-title">{isLogin ? "Open your shelf" : "Start a shelf"}</h2>
+          <p className="auth-plate-sub">
+            {isLogin ? "Your books, characters and conversations are where you left them." : "One account keeps every book and conversation together."}
+          </p>
+
+          <form className="auth-form" onSubmit={handleSubmit} noValidate>
+            <label className="field">
+              <span className="field-label">Username</span>
+              <input
+                type="text"
+                disabled={loading}
+                value={username}
+                onChange={(e) => setUsername(e.target.value)}
+                autoComplete="username"
+                autoFocus
+              />
+            </label>
+
+            <label className="field">
+              <span className="field-label">Password</span>
+              <span className="field-with-action">
+                <input
+                  type={showPassword ? "text" : "password"}
+                  disabled={loading}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  autoComplete={isLogin ? "current-password" : "new-password"}
+                />
+                <button
+                  type="button"
+                  className="field-action"
+                  onClick={() => setShowPassword((v) => !v)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                >
+                  <Icon name={showPassword ? "eyeOff" : "eye"} size={16} />
+                </button>
+              </span>
+            </label>
+
+            {error && (
+              <motion.p
+                className="form-error"
+                role="alert"
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+              >
+                {error}
+              </motion.p>
+            )}
+
+            <Button type="submit" variant="primary" size="lg" className="auth-submit" loading={loading}>
+              {isLogin ? "Sign in" : "Create account"}
+            </Button>
+          </form>
+
+          <p className="auth-switch">
+            {isLogin ? "New here?" : "Already have a shelf?"}{" "}
+            <button type="button" onClick={toggleMode} disabled={loading}>
+              {isLogin ? "Create an account" : "Sign in"}
+            </button>
           </p>
         </div>
-
-        <form className="auth-form" onSubmit={handleSubmit}>
-          {error && (
-            <motion.div
-              className="auth-error-banner"
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              transition={{ duration: 0.2 }}
-            >
-              <span>{error}</span>
-            </motion.div>
-          )}
-
-          <div className="auth-field">
-            <label htmlFor="username">Username</label>
-            <input
-              id="username"
-              type="text"
-              required
-              disabled={loading}
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              placeholder="Enter your username"
-              autoComplete="username"
-            />
-          </div>
-
-          <div className="auth-field">
-            <label htmlFor="password">Password</label>
-            <div className="auth-password-input-wrapper">
-              <input
-                id="password"
-                type={showPassword ? "text" : "password"}
-                required
-                disabled={loading}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="••••••••"
-                autoComplete={isLogin ? "current-password" : "new-password"}
-              />
-              <button
-                type="button"
-                className="auth-password-toggle"
-                onClick={() => setShowPassword(!showPassword)}
-                tabIndex="-1"
-                aria-label={showPassword ? "Hide password" : "Show password"}
-              >
-                {showPassword ? (
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24" />
-                    <line x1="1" y1="1" x2="23" y2="23" />
-                  </svg>
-                ) : (
-                  <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                    <circle cx="12" cy="12" r="3" />
-                  </svg>
-                )}
-              </button>
-            </div>
-          </div>
-
-          <Button
-            type="submit"
-            variant="primary"
-            className="auth-submit-btn"
-            loading={loading}
-          >
-            {isLogin ? "Sign In" : "Sign Up"}
-          </Button>
-        </form>
-
-        <div className="auth-footer">
-          <span>
-            {isLogin ? "New to NarravaAI?" : "Already have an account?"}
-          </span>
-          <button type="button" className="auth-mode-toggle" onClick={toggleMode} disabled={loading}>
-            {isLogin ? "Create an account" : "Sign in here"}
-          </button>
-        </div>
-      </motion.div>
+      </motion.section>
     </div>
   );
 }

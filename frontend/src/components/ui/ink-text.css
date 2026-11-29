@@ -1,0 +1,10 @@
+.ink-word {
+  display: inline-block;
+  opacity: 0;
+  animation: inkIn 620ms var(--ease-ink) forwards;
+  will-change: opacity, filter, transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ink-word { opacity: 1; animation: none; }
+}

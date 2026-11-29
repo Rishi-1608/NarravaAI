@@ -6,7 +6,7 @@ things the novel implies but never states outright.
 from app.core.config import settings
 from app.models.schemas import CharacterProfile
 from app.services import store, vector_store
-from app.services.groq_client import chat_completion
+from app.services.llm_client import chat_completion
 
 PERSONA_SYSTEM_TEMPLATE = """You are role-playing as {name}, a character from a novel. \
 Stay fully in character at all times. Never break the fourth wall, never mention \
@@ -39,10 +39,10 @@ because you do — you lived it.
 question genuinely calls for more."""
 
 
-def _build_context_block(book_id: str, character_id: str, user_message: str) -> tuple[str, int]:
+def _build_context_block(book_id: str, character: CharacterProfile, user_message: str) -> tuple[str, int]:
     chunks = vector_store.query_for_character(
         book_id=book_id,
-        character_id=character_id,
+        names=[character.name, *character.aliases],
         query_text=user_message,
         top_k=settings.RETRIEVAL_TOP_K,
     )
@@ -53,7 +53,7 @@ def _build_context_block(book_id: str, character_id: str, user_message: str) -> 
 
 
 def generate_reply(book_id: str, character: CharacterProfile, user_message: str, user_id: int, scenario: str | None = None) -> tuple[str, int]:
-    context, num_chunks = _build_context_block(book_id, character.id, user_message)
+    context, num_chunks = _build_context_block(book_id, character, user_message)
 
     scenario_block = ""
     if scenario:
@@ -91,6 +91,7 @@ def generate_reply(book_id: str, character: CharacterProfile, user_message: str,
         user_prompt=user_prompt,
         temperature=0.8,
         max_tokens=400,
+        task="chat",
     )
 
     store.append_message(book_id, character.id, "user", user_message, user_id=user_id, scenario=scenario)

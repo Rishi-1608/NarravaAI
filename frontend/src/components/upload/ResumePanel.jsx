@@ -13,7 +13,7 @@ export default function ResumePanel({ onResume, loading, error }) {
   return (
     <div className="resume-panel">
       <button className="resume-trigger" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
-        <span>Already have a book open elsewhere?</span>
+        <span>Open a book by its ID</span>
         <motion.svg
           viewBox="0 0 16 16"
           width="12"
@@ -44,11 +44,11 @@ export default function ResumePanel({ onResume, loading, error }) {
               <input
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
-                placeholder="Paste a book_id to resume"
+                placeholder="Paste a book ID"
                 className="font-mono"
               />
               <Button type="submit" variant="secondary" size="sm" loading={loading} disabled={!value.trim()}>
-                Resume
+                Open
               </Button>
             </form>
             {error && <p className="resume-error">{error}</p>}

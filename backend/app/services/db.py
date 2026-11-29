@@ -151,6 +151,33 @@ def run_migrations(conn):
         except Exception:
             pass
 
+    # 4. characters.chapter_idxs (chapter-wise ingest)
+    try:
+        if is_postgres():
+            cursor.execute("SELECT column_name FROM information_schema.columns WHERE table_name='characters' AND column_name='chapter_idxs'")
+            has_col = bool(cursor.fetchone())
+            cursor.execute("SELECT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_name = 'characters')")
+            chars_exists = cursor.fetchone().get('exists', False)
+        else:
+            cursor.execute("PRAGMA table_info(characters)")
+            cols = cursor.fetchall()
+            chars_exists = bool(cols)
+            has_col = any(c[1] == 'chapter_idxs' for c in cols)
+        if chars_exists and not has_col:
+            cursor.execute("ALTER TABLE characters ADD COLUMN chapter_idxs TEXT;")
+            conn.commit()
+        if is_postgres():
+            cursor.execute("SELECT column_name FROM information_schema.columns WHERE table_name='characters' AND column_name='role'")
+            has_role = bool(cursor.fetchone())
+        else:
+            cursor.execute("PRAGMA table_info(characters)")
+            has_role = any(c[1] == 'role' for c in cursor.fetchall())
+        if chars_exists and not has_role:
+            cursor.execute("ALTER TABLE characters ADD COLUMN role TEXT;")
+            conn.commit()
+    except Exception:
+        conn.rollback()
+
     if group_chats_exists and not group_chats_has_scenario:
         cursor.execute("ALTER TABLE group_chats ADD COLUMN scenario TEXT;")
         conn.commit()
@@ -201,6 +228,8 @@ def init_db():
             known_backstory TEXT,
             key_relationships TEXT,
             unresolved_questions TEXT,
+            chapter_idxs TEXT,
+            role TEXT,
             PRIMARY KEY (book_id, id)
         );
         """)
@@ -247,6 +276,46 @@ def init_db():
             created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
         );
         """)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS chapters (
+            book_id VARCHAR(255) NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+            idx INT NOT NULL,
+            title TEXT NOT NULL,
+            part TEXT,
+            kind VARCHAR(20) NOT NULL,
+            start_page INT,
+            end_page INT,
+            summary TEXT,
+            PRIMARY KEY (book_id, idx)
+        );
+        """)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS llm_cache (
+            key VARCHAR(64) PRIMARY KEY,
+            value TEXT NOT NULL,
+            created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
+        );
+        """)
+        # Passages for semantic search (see vector_store). Needs pgvector,
+        # which Neon and Render Postgres both ship.
+        try:
+            cursor.execute("CREATE EXTENSION IF NOT EXISTS vector;")
+        except Exception as exc:
+            conn.rollback()
+            raise RuntimeError(
+                "The pgvector extension is missing on this Postgres server. "
+                "Enable it (CREATE EXTENSION vector) or use a host that provides it."
+            ) from exc
+        cursor.execute(f"""
+        CREATE TABLE IF NOT EXISTS book_chunks (
+            book_id VARCHAR(255) NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+            chunk_index INT NOT NULL,
+            section INT,
+            content TEXT NOT NULL,
+            embedding vector({int(settings.EMBEDDING_DIM)}) NOT NULL,
+            PRIMARY KEY (book_id, chunk_index)
+        );
+        """)
     else:
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS users (
@@ -286,6 +355,8 @@ def init_db():
             known_backstory TEXT,
             key_relationships TEXT,
             unresolved_questions TEXT,
+            chapter_idxs TEXT,
+            role TEXT,
             PRIMARY KEY (book_id, id),
             FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE
         );
@@ -339,8 +410,60 @@ def init_db():
         );
         """)
     
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS chapters (
+            book_id TEXT NOT NULL,
+            idx INTEGER NOT NULL,
+            title TEXT NOT NULL,
+            part TEXT,
+            kind TEXT NOT NULL,
+            start_page INTEGER,
+            end_page INTEGER,
+            summary TEXT,
+            PRIMARY KEY (book_id, idx),
+            FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE
+        );
+        """)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS llm_cache (
+            key TEXT PRIMARY KEY,
+            value TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+        );
+        """)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS book_chunks (
+            book_id TEXT NOT NULL,
+            chunk_index INTEGER NOT NULL,
+            section INTEGER,
+            content TEXT NOT NULL,
+            embedding BLOB NOT NULL,
+            PRIMARY KEY (book_id, chunk_index),
+            FOREIGN KEY(book_id) REFERENCES books(id) ON DELETE CASCADE
+        );
+        """)
+
     conn.commit()
+    _add_late_columns(conn)
     conn.close()
+
+
+def _add_late_columns(conn) -> None:
+    """Columns added after the first release; existing rows get the default."""
+    cursor = conn.cursor()
+    if is_postgres():
+        # 'reading' while characters are still being found; 'ready' once the whole book is read.
+        cursor.execute("ALTER TABLE books ADD COLUMN IF NOT EXISTS status VARCHAR(20) NOT NULL DEFAULT 'ready';")
+        # Character mentions are now matched at query time (vector_store), not stored.
+        cursor.execute("ALTER TABLE book_chunks DROP COLUMN IF EXISTS mentions;")
+    else:
+        cursor.execute("PRAGMA table_info(books)")
+        if not any(c[1] == "status" for c in cursor.fetchall()):
+            cursor.execute("ALTER TABLE books ADD COLUMN status TEXT NOT NULL DEFAULT 'ready'")
+        cursor.execute("PRAGMA table_info(book_chunks)")
+        if any(c[1] == "mentions" for c in cursor.fetchall()):
+            cursor.execute("ALTER TABLE book_chunks DROP COLUMN mentions")
+    conn.commit()
 
 # --- Auth Helpers ---
 
@@ -411,15 +534,25 @@ def delete_session(token: str) -> None:
 
 # --- Book / Characters Helpers ---
 
-def create_book(book_id: str, title: str, num_chunks: int, user_id: int) -> None:
+def create_book(book_id: str, title: str, num_chunks: int, user_id: int, status: str = "ready") -> None:
     conn = get_db_connection()
     cursor = conn.cursor()
     cursor.execute(
-        _sql("INSERT INTO books (id, title, num_chunks, user_id) VALUES (?, ?, ?, ?)"),
-        (book_id, title, num_chunks, user_id)
+        _sql("INSERT INTO books (id, title, num_chunks, user_id, status) VALUES (?, ?, ?, ?, ?)"),
+        (book_id, title, num_chunks, user_id, status)
     )
     conn.commit()
     conn.close()
+
+
+def set_book_status(book_id: str, status: str) -> None:
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(_sql("UPDATE books SET status = ? WHERE id = ?"), (status, book_id))
+        conn.commit()
+    finally:
+        conn.close()
 
 def delete_book(book_id: str, user_id: int) -> bool:
     conn = get_db_connection()
@@ -433,42 +566,71 @@ def delete_book(book_id: str, user_id: int) -> bool:
     return True
 
 def save_character(book_id: str, character: CharacterProfile) -> None:
-    conn = get_db_connection()
-    cursor = conn.cursor()
-    aliases_json = json.dumps(character.aliases)
-    
-    if is_postgres():
-        sql_query = """
-        INSERT INTO characters 
-        (book_id, id, name, aliases, personality_summary, speech_style, known_backstory, key_relationships, unresolved_questions)
-        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
-        ON CONFLICT (book_id, id) DO UPDATE SET
-            name = EXCLUDED.name,
-            aliases = EXCLUDED.aliases,
-            personality_summary = EXCLUDED.personality_summary,
-            speech_style = EXCLUDED.speech_style,
-            known_backstory = EXCLUDED.known_backstory,
-            key_relationships = EXCLUDED.key_relationships,
-            unresolved_questions = EXCLUDED.unresolved_questions
-        """
-    else:
-        sql_query = """
-        INSERT OR REPLACE INTO characters 
-        (book_id, id, name, aliases, personality_summary, speech_style, known_backstory, key_relationships, unresolved_questions)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """
+    save_characters(book_id, [character])
 
-    cursor.execute(
-        sql_query,
-        (
-            book_id, character.id, character.name, aliases_json,
-            character.personality_summary, character.speech_style,
-            character.known_backstory, character.key_relationships,
-            character.unresolved_questions
-        )
+
+_UPSERT_COLUMNS = ("name", "aliases", "personality_summary", "speech_style", "known_backstory",
+                   "key_relationships", "unresolved_questions", "chapter_idxs", "role")
+
+
+def save_characters(book_id: str, characters: list[CharacterProfile]) -> None:
+    """Insert or update profiles in one connection. An update keeps the row,
+    and so its chats: delete+insert (or SQLite's INSERT OR REPLACE) would
+    cascade them away."""
+    if not characters:
+        return
+    sql_query = _sql(
+        "INSERT INTO characters (book_id, id, " + ", ".join(_UPSERT_COLUMNS) + ") "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT (book_id, id) DO UPDATE SET "
+        + ", ".join(f"{c} = excluded.{c}" for c in _UPSERT_COLUMNS)
     )
-    conn.commit()
-    conn.close()
+    rows = [
+        (
+            book_id, c.id, c.name, json.dumps(c.aliases),
+            c.personality_summary, c.speech_style,
+            c.known_backstory, c.key_relationships,
+            c.unresolved_questions,
+            json.dumps(c.chapters or []),
+            c.role or "",
+        )
+        for c in characters
+    ]
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        if is_postgres():
+            import psycopg2.extras
+            psycopg2.extras.execute_batch(cursor, sql_query, rows)
+        else:
+            cursor.executemany(sql_query, rows)
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def delete_unused_characters(book_id: str, character_ids: list[str]) -> list[str]:
+    """Delete these characters unless someone has chatted with them or put
+    them in a group. Returns the ids actually deleted."""
+    if not character_ids:
+        return []
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        deleted = []
+        for cid in character_ids:
+            cursor.execute(
+                _sql("""DELETE FROM characters WHERE book_id = ? AND id = ?
+                        AND NOT EXISTS (SELECT 1 FROM chats WHERE book_id = ? AND character_id = ?)
+                        AND NOT EXISTS (SELECT 1 FROM group_members WHERE book_id = ? AND character_id = ?)"""),
+                (book_id, cid, book_id, cid, book_id, cid),
+            )
+            if cursor.rowcount:
+                deleted.append(cid)
+        conn.commit()
+        return deleted
+    finally:
+        conn.close()
 
 def get_book(book_id: str, user_id: int) -> dict | None:
     conn = get_db_connection()
@@ -489,6 +651,8 @@ def get_book(book_id: str, user_id: int) -> dict | None:
     for r in char_rows:
         c_dict = dict(r)
         c_dict["aliases"] = json.loads(c_dict["aliases"] or "[]")
+        c_dict["chapters"] = json.loads(c_dict.pop("chapter_idxs", None) or "[]")
+        c_dict["role"] = c_dict.get("role") or ""
         characters[c_dict["id"]] = CharacterProfile(**c_dict)
         
     book["characters"] = characters
@@ -497,7 +661,11 @@ def get_book(book_id: str, user_id: int) -> dict | None:
 def get_books_by_user(user_id: int) -> list[dict]:
     conn = get_db_connection()
     cursor = conn.cursor()
-    cursor.execute(_sql("SELECT * FROM books WHERE user_id = ? ORDER BY created_at DESC"), (user_id,))
+    cursor.execute(
+        _sql("""SELECT b.*, (SELECT COUNT(*) FROM characters c WHERE c.book_id = b.id) AS num_characters
+                FROM books b WHERE b.user_id = ? ORDER BY b.created_at DESC"""),
+        (user_id,),
+    )
     rows = cursor.fetchall()
     conn.close()
     return [dict(r) for r in rows]
@@ -537,7 +705,7 @@ def get_history(book_id: str, character_id: str, user_id: int, limit: int = 10, 
             _sql("""
             SELECT role, content FROM chats
             WHERE user_id = ? AND book_id = ? AND character_id = ? AND scenario = ?
-            ORDER BY created_at ASC
+            ORDER BY id ASC
             """),
             (user_id, book_id, character_id, scenario)
         )
@@ -546,7 +714,7 @@ def get_history(book_id: str, character_id: str, user_id: int, limit: int = 10, 
             _sql("""
             SELECT role, content FROM chats
             WHERE user_id = ? AND book_id = ? AND character_id = ? AND scenario IS NULL
-            ORDER BY created_at ASC
+            ORDER BY id ASC
             """),
             (user_id, book_id, character_id)
         )
@@ -697,7 +865,7 @@ def get_group_history(group_id: str, user_id: int, limit: int = 30, scenario: st
             _sql("""
             SELECT role, character_id, character_name, content FROM group_chats
             WHERE group_id = ? AND scenario = ?
-            ORDER BY created_at ASC
+            ORDER BY id ASC
             """),
             (group_id, scenario)
         )
@@ -706,7 +874,7 @@ def get_group_history(group_id: str, user_id: int, limit: int = 30, scenario: st
             _sql("""
             SELECT role, character_id, character_name, content FROM group_chats
             WHERE group_id = ? AND scenario IS NULL
-            ORDER BY created_at ASC
+            ORDER BY id ASC
             """),
             (group_id,)
         )
@@ -715,3 +883,58 @@ def get_group_history(group_id: str, user_id: int, limit: int = 30, scenario: st
     history = [dict(r) for r in rows]
     return history[-limit:]
 
+
+
+# --- Chapters ---
+
+def save_chapters(book_id: str, chapters: list[dict]) -> None:
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    try:
+        cursor.execute(_sql("DELETE FROM chapters WHERE book_id = ?"), (book_id,))
+        for c in chapters:
+            cursor.execute(
+                _sql("""INSERT INTO chapters (book_id, idx, title, part, kind, start_page, end_page, summary)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)"""),
+                (book_id, c["idx"], c["title"], c.get("part", ""), c["kind"], c.get("start_page"), c.get("end_page"), c.get("summary", "")),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_chapters(book_id: str) -> list[dict]:
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute(_sql("SELECT idx, title, part, kind, start_page, end_page, summary FROM chapters WHERE book_id = ? ORDER BY idx"), (book_id,))
+    rows = [dict(r) for r in cursor.fetchall()]
+    conn.close()
+    return rows
+
+
+# --- LLM result cache (content-addressed; see book_reader) ---
+
+def cache_get(key: str) -> str | None:
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        cursor.execute(_sql("SELECT value FROM llm_cache WHERE key = ?"), (key,))
+        row = cursor.fetchone()
+        conn.close()
+        return dict(row)["value"] if row else None
+    except Exception:
+        return None  # a cache must never break the pipeline
+
+
+def cache_put(key: str, value: str) -> None:
+    try:
+        conn = get_db_connection()
+        cursor = conn.cursor()
+        if is_postgres():
+            cursor.execute("INSERT INTO llm_cache (key, value) VALUES (%s, %s) ON CONFLICT (key) DO NOTHING", (key, value))
+        else:
+            cursor.execute("INSERT OR REPLACE INTO llm_cache (key, value) VALUES (?, ?)", (key, value))
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass

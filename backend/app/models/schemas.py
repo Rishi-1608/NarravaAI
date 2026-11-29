@@ -16,6 +16,8 @@ class CharacterProfile(BaseModel):
     key_relationships: str
     unresolved_questions: str = ""  # things the text hints at but never states outright
     book_id: str | None = None
+    chapters: list[int] = Field(default_factory=list)  # section idxs where they appear
+    role: str = ""  # "lead" | "supporting" | "" (books ingested before roles existed)
 
 
 class CrossBookCharacterDescriptor(BaseModel):
@@ -30,9 +32,28 @@ class BookUploadResponse(BaseModel):
     characters: list[CharacterProfile]
 
 
+class UploadJob(BaseModel):
+    """Background upload job, polled by the frontend."""
+    job_id: str
+    filename: str
+    status: str                      # queued | running | done | failed
+    stage: str                       # queued | reading | characters | indexing | done | failed
+    progress: float | None = None    # 0..1 within the stage; None = indeterminate
+    message: str = ""
+    book_id: str | None = None       # the book is on the shelf (and chattable) once characters_found > 0
+    characters_found: int = 0
+    result: BookUploadResponse | None = None
+    error: str | None = None
+    created_at: float
+    updated_at: float
+
+
 class CharactersResponse(BaseModel):
     book_id: str
     characters: list[CharacterProfile]
+    status: str = "ready"            # ready | reading (more characters coming) | interrupted
+    progress: float | None = None    # 0..1 while reading
+    message: str = ""
 
 
 class ChatRequest(BaseModel):
@@ -124,6 +145,8 @@ class BookInfo(BaseModel):
     title: str
     num_chunks: int
     created_at: str | None = None
+    status: str = "ready"            # ready | reading | interrupted
+    num_characters: int = 0
 
     class Config:
         from_attributes = True

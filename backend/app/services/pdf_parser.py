@@ -10,11 +10,48 @@ extraction — this avoids holding ``file_bytes`` + ``full_text`` +
 ``chunks`` all in memory at once, which was the primary OOM trigger
 on Render's 512 MB free tier.
 """
+import io
+import logging
 import re
 
-import fitz  # PyMuPDF
-
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+
+# PyMuPDF gives the cleanest text, but its native DLL can be blocked on some
+# machines (e.g. Windows Smart App Control). Fall back to pure-Python pypdf.
+try:
+    import fitz  # PyMuPDF
+except ImportError as _fitz_err:  # pragma: no cover - depends on host
+    fitz = None
+    logger.warning("PyMuPDF unavailable (%s); falling back to pypdf", _fitz_err)
+
+
+def _iter_page_texts(file_bytes: bytes, on_page=None):
+    """Yield raw text per page using PyMuPDF, or pypdf if it's unavailable.
+
+    on_page(done, total) is called after each page, for progress reporting.
+    """
+    if fitz is not None:
+        doc = fitz.open(stream=file_bytes, filetype="pdf")
+        try:
+            total = doc.page_count
+            for i, page in enumerate(doc):
+                yield page.get_text("text")
+                if on_page:
+                    on_page(i + 1, total)
+        finally:
+            doc.close()
+        return
+
+    from pypdf import PdfReader
+
+    reader = PdfReader(io.BytesIO(file_bytes))
+    total = len(reader.pages)
+    for i, page in enumerate(reader.pages):
+        yield page.extract_text() or ""
+        if on_page:
+            on_page(i + 1, total)
 
 
 def _clean_text(text: str) -> str:
@@ -108,6 +145,7 @@ _DIGEST_NUM_SLICES = 6
 
 def extract_and_chunk_pdf(
     file_bytes: bytes,
+    on_page=None,
 ) -> tuple[str, list[str]]:
     """Extract text from *file_bytes*, chunk it, and return a digest.
 
@@ -121,18 +159,14 @@ def extract_and_chunk_pdf(
     of per-page strings, which is then chunked incrementally and the
     per-page list released.
     """
-    doc = fitz.open(stream=file_bytes, filetype="pdf")
-
     # --- Phase A: extract per-page text (list of small strings) ---------
     page_texts: list[str] = []
     total_chars = 0
-    for page in doc:
-        raw = page.get_text("text")
+    for raw in _iter_page_texts(file_bytes, on_page=on_page):
         cleaned = _clean_text(raw)
         if cleaned:
             page_texts.append(cleaned)
             total_chars += len(cleaned)
-    doc.close()
 
     if total_chars < 500:
         raise ValueError(
@@ -194,3 +228,64 @@ def _build_digest_from_pages(
         slices.append(collected[:slice_size].strip())
 
     return "\n\n[...]\n\n".join(slices)
+
+
+# ---------------------------------------------------------------------------
+# Page- and outline-level reading (used by chapter-wise ingest)
+# ---------------------------------------------------------------------------
+
+def read_pages(file_bytes: bytes, on_page=None) -> list[str]:
+    """Cleaned text for every page, index-aligned with the PDF (blank pages kept
+    as ""), so outline page numbers map straight onto this list."""
+    pages = [_clean_text(raw) for raw in _iter_page_texts(file_bytes, on_page=on_page)]
+    if sum(len(p) for p in pages) < 500:
+        raise ValueError("Extracted very little text — is this a scanned/image PDF?")
+    return pages
+
+
+def read_metadata(file_bytes: bytes) -> dict:
+    """Title/author from the PDF's document info, when present."""
+    try:
+        if fitz is not None:
+            doc = fitz.open(stream=file_bytes, filetype="pdf")
+            meta = doc.metadata or {}
+            doc.close()
+            return {"title": (meta.get("title") or "").strip(), "author": (meta.get("author") or "").strip()}
+        from pypdf import PdfReader
+
+        meta = PdfReader(io.BytesIO(file_bytes)).metadata or {}
+        return {"title": str(meta.get("/Title") or "").strip(), "author": str(meta.get("/Author") or "").strip()}
+    except Exception:
+        return {"title": "", "author": ""}
+
+
+def read_outline(file_bytes: bytes) -> list[dict]:
+    """The PDF's bookmarks as [{depth, title, page}] (page is 0-based), or []."""
+    try:
+        if fitz is not None:
+            doc = fitz.open(stream=file_bytes, filetype="pdf")
+            toc = doc.get_toc(simple=True)  # [level(1-based), title, page(1-based)]
+            doc.close()
+            return [{"depth": lvl - 1, "title": t.strip(), "page": max(p - 1, 0)} for lvl, t, p in toc if t and p > 0]
+
+        from pypdf import PdfReader
+
+        reader = PdfReader(io.BytesIO(file_bytes))
+        out: list[dict] = []
+
+        def walk(items, depth):
+            for it in items:
+                if isinstance(it, list):
+                    walk(it, depth + 1)
+                    continue
+                try:
+                    page = reader.get_destination_page_number(it)
+                except Exception:
+                    continue
+                if page is not None and page >= 0 and getattr(it, "title", None):
+                    out.append({"depth": depth, "title": str(it.title).strip(), "page": page})
+
+        walk(reader.outline or [], 0)
+        return out
+    except Exception:
+        return []

@@ -1,46 +1,65 @@
 import { motion } from "framer-motion";
+import InkText from "../ui/InkText.jsx";
+import Icon from "../ui/Icon.jsx";
+import { initials, sealStyle } from "../../lib/characters.js";
 
-export default function MessageBubble({ message, onSpeak, isSpeaking, isSupported }) {
+/**
+ * One line of the script. Character lines: seal + small-caps speaker name +
+ * text that inks in when fresh. User lines: quiet, right-aligned.
+ * Shared by 1:1 and group chat.
+ */
+export default function MessageBubble({ message, speakerName, speakerKey, onSpeak, isSpeaking, isSupported, showSeal = true }) {
   const isUser = message.role === "user";
 
+  if (isUser) {
+    return (
+      <motion.div
+        className="line line-user"
+        initial={{ opacity: 0, y: 8, x: 8 }}
+        animate={{ opacity: 1, y: 0, x: 0 }}
+        transition={{ duration: 0.35, ease: [0.16, 1, 0.3, 1] }}
+      >
+        <span className="label-mono line-you">You</span>
+        <p className="line-user-text">{message.content}</p>
+      </motion.div>
+    );
+  }
+
+  const chunks = message.chunks;
   return (
     <motion.div
-      className={`bubble-row ${message.role}`}
-      initial={{ opacity: 0, y: 10, scale: 0.98 }}
-      animate={{ opacity: 1, y: 0, scale: 1 }}
-      transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+      className="line line-character"
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.4, ease: [0.16, 1, 0.3, 1] }}
     >
-      <div className={`bubble ${message.role}`}>
-        <p>{message.content}</p>
-        {!isUser && (
-          <div className="bubble-footer" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: "8px", marginTop: "4px" }}>
-            <span className="chunk-stamp" title="Retrieved text passages used to ground this reply">
-              {message.chunks > 0
-                ? `${message.chunks} passage${message.chunks === 1 ? "" : "s"} consulted`
-                : "Reasoning from character profile"}
-            </span>
-
-            {isSupported && onSpeak && (
-              <button
-                className={`speech-btn ${isSpeaking ? "playing" : ""}`}
-                onClick={onSpeak}
-                title={isSpeaking ? "Stop speaking" : "Listen to character voice"}
-                style={{
-                  background: "none",
-                  border: "none",
-                  cursor: "pointer",
-                  fontSize: "12px",
-                  padding: "2px 6px",
-                  borderRadius: "4px",
-                  opacity: 0.8,
-                  transition: "opacity 0.2s, color 0.2s"
-                }}
-              >
-                {isSpeaking ? "🔊 Stop" : "🔊 Listen"}
-              </button>
-            )}
-          </div>
+      {showSeal ? (
+        <span className="seal line-seal" style={sealStyle(speakerKey || speakerName)} aria-hidden="true">
+          {initials(speakerName)}
+        </span>
+      ) : (
+        <span className="line-seal-spacer" aria-hidden="true" />
+      )}
+      <div className="line-content">
+        <span className="speaker-name">{speakerName}</span>
+        {message.fresh ? (
+          <InkText text={message.content} className="line-text" startDelay={80} />
+        ) : (
+          <p className="line-text">{message.content}</p>
         )}
+        <div className="line-meta">
+          {typeof chunks === "number" && (
+            <span className="label-mono line-stamp" title="Passages from the book used to ground this reply">
+              {chunks > 0 ? `${chunks} passage${chunks === 1 ? "" : "s"} consulted` : "From their profile"}
+            </span>
+          )}
+          {isSupported && onSpeak && (
+            <button className={`line-action ${isSpeaking ? "is-active" : ""}`} onClick={onSpeak} aria-label={isSpeaking ? "Stop reading aloud" : "Read aloud"}>
+              <Icon name={isSpeaking ? "speakerOff" : "speaker"} size={14} />
+              <span>{isSpeaking ? "Stop" : "Listen"}</span>
+            </button>
+          )}
+        </div>
       </div>
     </motion.div>
   );
