@@ -25,7 +25,7 @@ import threading
 import time
 
 from app.models.schemas import BookUploadResponse, CharacterProfile
-from app.services import book_reader, chapters, db, jobs, pdf_parser, store, vector_store
+from app.services import book_reader, chapters, db, jobs, okf, pdf_parser, store, vector_store
 from app.services.book_reader import keys_match, merge_findings
 from app.services.llm_client import LLMError
 from app.services.memory_guard import log_memory
@@ -74,6 +74,8 @@ class CastPublisher:
         self._written: dict[str, str] = {}     # published id -> profile JSON last written
         self._last_at = 0.0
         self.profiles: list[CharacterProfile] = []
+        self.cast: list[dict] = []             # last published cast (with _notes), and
+        self.ids: list[str] = []               # the id each entry was published under
 
     @property
     def count(self) -> int:
@@ -124,6 +126,7 @@ class CastPublisher:
                 logger.info("Book %s keeps %d superseded characters that have chats", self.book_id, len(stale) - len(deleted))
 
         self.profiles = profiles
+        self.cast, self.ids = cast, [p.id for p in profiles]
         if changed and self.on_count:
             self.on_count(self.count)
 
@@ -268,6 +271,15 @@ def run(job_id: str, file_bytes: bytes, filename: str, user_id: int) -> None:
         save_sections()
     except Exception:
         logger.exception("Job %s: saving chapter summaries failed", job_id)
+
+    # --- 4. The book's OKF wiki (no LLM calls: built from the reading notes) --
+    jobs.update(job_id, message="Writing the book's wiki…")
+    try:
+        pages = okf.build(meta, sections, publisher.cast, publisher.ids)
+        db.save_wiki(book_id, pages)
+        logger.info("Job %s: wiki with %d pages for book %s", job_id, len(pages), book_id)
+    except Exception:  # chat falls back to the short profiles
+        logger.exception("Job %s: building the wiki failed", job_id)
     db.set_book_status(book_id, "ready")
 
     characters = db.get_characters(book_id, user_id=user_id)

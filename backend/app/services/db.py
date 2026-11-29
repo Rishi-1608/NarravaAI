@@ -445,7 +445,27 @@ def init_db():
 
     conn.commit()
     _add_late_columns(conn)
+    _create_wiki_table(conn)
     conn.close()
+
+
+def _create_wiki_table(conn) -> None:
+    """Per-book OKF wiki pages (see okf.py)."""
+    cursor = conn.cursor()
+    text_key = "VARCHAR(255)" if is_postgres() else "TEXT"
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS wiki_pages (
+        book_id {text_key} NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+        path {text_key} NOT NULL,
+        kind VARCHAR(20) NOT NULL,
+        title TEXT NOT NULL,
+        summary TEXT,
+        content TEXT NOT NULL,
+        prompt TEXT,
+        PRIMARY KEY (book_id, path)
+    );
+    """)
+    conn.commit()
 
 
 def _add_late_columns(conn) -> None:
@@ -938,3 +958,68 @@ def cache_put(key: str, value: str) -> None:
         conn.close()
     except Exception:
         pass
+
+
+# --- OKF wiki pages (see okf.py) ---
+
+def save_wiki(book_id: str, pages: list) -> None:
+    """Replace a book's wiki with these okf.Page objects, in one transaction."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(_sql("DELETE FROM wiki_pages WHERE book_id = ?"), (book_id,))
+        rows = [(book_id, p.path, p.kind, p.title, p.summary, p.content, p.prompt or None) for p in pages]
+        sql = _sql("INSERT INTO wiki_pages (book_id, path, kind, title, summary, content, prompt) VALUES (?, ?, ?, ?, ?, ?, ?)")
+        if is_postgres():
+            import psycopg2.extras
+            psycopg2.extras.execute_batch(cursor, sql, rows, page_size=200)
+        else:
+            cursor.executemany(sql, rows)
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def list_wiki(book_id: str) -> list[dict]:
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(_sql("SELECT path, kind, title, summary FROM wiki_pages WHERE book_id = ? ORDER BY path"), (book_id,))
+        return [dict(r) for r in cursor.fetchall()]
+    finally:
+        conn.close()
+
+
+def get_wiki_pages(book_id: str, with_content: bool = True) -> list[dict]:
+    cols = "path, kind, title, summary, content" if with_content else "path, kind, title, summary"
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(_sql(f"SELECT {cols} FROM wiki_pages WHERE book_id = ? ORDER BY path"), (book_id,))
+        return [dict(r) for r in cursor.fetchall()]
+    finally:
+        conn.close()
+
+
+def get_wiki_page(book_id: str, path: str) -> dict | None:
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(_sql("SELECT path, kind, title, summary, content, prompt FROM wiki_pages WHERE book_id = ? AND path = ?"), (book_id, path))
+        row = cursor.fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def has_wiki(book_id: str) -> bool:
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(_sql("SELECT 1 FROM wiki_pages WHERE book_id = ? AND path = 'index.md'"), (book_id,))
+        return cursor.fetchone() is not None
+    finally:
+        conn.close()

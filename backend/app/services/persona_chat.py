@@ -5,7 +5,7 @@ things the novel implies but never states outright.
 """
 from app.core.config import settings
 from app.models.schemas import CharacterProfile
-from app.services import store, vector_store
+from app.services import db, okf, store, vector_store
 from app.services.llm_client import chat_completion
 
 PERSONA_SYSTEM_TEMPLATE = """You are role-playing as {name}, a character from a novel. \
@@ -15,12 +15,7 @@ observer would — you ARE this character living their story.
 
 {scenario_block}
 
-CHARACTER PROFILE (grounded in the novel):
-- Personality: {personality_summary}
-- Speech style: {speech_style}
-- Known backstory: {known_backstory}
-- Key relationships: {key_relationships}
-- Things the story implies but never explains outright: {unresolved_questions}
+{profile_block}
 
 RELEVANT PASSAGES FROM THE NOVEL (for grounding your answer):
 {context}
@@ -43,6 +38,7 @@ def _build_context_block(book_id: str, character: CharacterProfile, user_message
     chunks = vector_store.query_for_character(
         book_id=book_id,
         names=[character.name, *character.aliases],
+        sections=character.chapters or None,
         query_text=user_message,
         top_k=settings.RETRIEVAL_TOP_K,
     )
@@ -50,6 +46,32 @@ def _build_context_block(book_id: str, character: CharacterProfile, user_message
         return "(no directly relevant passage found — rely on the character profile)", 0
     context = "\n\n---\n\n".join(chunks)
     return context, len(chunks)
+
+
+PROFILE_TEMPLATE = """CHARACTER PROFILE (grounded in the novel):
+- Personality: {personality_summary}
+- Speech style: {speech_style}
+- Known backstory: {known_backstory}
+- Key relationships: {key_relationships}
+- Things the story implies but never explains outright: {unresolved_questions}"""
+
+
+def _profile_block(book_id: str, character: CharacterProfile) -> str:
+    """The character's OKF wiki page (chapter by chapter, with the people they
+    are linked to) when the book has one, else the short profile."""
+    try:
+        page = db.get_wiki_page(book_id, okf.character_path(character.id))
+    except Exception:
+        page = None
+    if page and page.get("prompt"):
+        return "YOUR WIKI PAGE (what the novel establishes about you, chapter by chapter):\n" + page["prompt"]
+    return PROFILE_TEMPLATE.format(
+        personality_summary=character.personality_summary,
+        speech_style=character.speech_style,
+        known_backstory=character.known_backstory,
+        key_relationships=character.key_relationships,
+        unresolved_questions=character.unresolved_questions or "None noted.",
+    )
 
 
 def generate_reply(book_id: str, character: CharacterProfile, user_message: str, user_id: int, scenario: str | None = None) -> tuple[str, int]:
@@ -67,11 +89,7 @@ def generate_reply(book_id: str, character: CharacterProfile, user_message: str,
 
     system_prompt = PERSONA_SYSTEM_TEMPLATE.format(
         name=character.name,
-        personality_summary=character.personality_summary,
-        speech_style=character.speech_style,
-        known_backstory=character.known_backstory,
-        key_relationships=character.key_relationships,
-        unresolved_questions=character.unresolved_questions or "None noted.",
+        profile_block=_profile_block(book_id, character),
         context=context,
         scenario_block=scenario_block,
     )

@@ -156,7 +156,7 @@ export default function App() {
         if (cancelled) return;
         setBook((prev) =>
           prev?.book_id === bookId
-            ? { ...prev, characters: res.characters, status: res.status, progress: res.progress, message: res.message }
+            ? { ...prev, characters: res.characters, status: res.status, progress: res.progress, message: res.message, has_wiki: res.has_wiki }
             : prev
         );
         if (res.status !== "reading") loadBooksList();
@@ -210,11 +210,11 @@ export default function App() {
     const current = bookRef.current;
     if (current?.book_id === result.book_id) {
       // Already reading or chatting in this book: just complete its cast.
-      setBook((prev) => (prev?.book_id === result.book_id ? { ...prev, characters: result.characters, status: "ready", progress: null } : prev));
+      setBook((prev) => (prev?.book_id === result.book_id ? { ...prev, characters: result.characters, status: "ready", progress: null, has_wiki: true } : prev));
       return;
     }
     if (current) return; // busy with another book; it's on the shelf now
-    setBook({ book_id: result.book_id, title: result.title, characters: result.characters, status: "ready" });
+    setBook({ book_id: result.book_id, title: result.title, characters: result.characters, status: "ready", has_wiki: true });
     setActiveCharacterId(null);
     setActiveGroupId(null);
     setMessagesByCharacter({});
@@ -279,6 +279,7 @@ export default function App() {
         status: res.status,
         progress: res.progress,
         message: res.message,
+        has_wiki: res.has_wiki,
       });
     } catch (err) {
       setBook(null);

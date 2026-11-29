@@ -147,10 +147,15 @@ def _like_patterns(names: list[str]) -> list[str]:
     return out
 
 
-def _search(cursor, book_id: str, query_vec: np.ndarray, top_k: int, names: list[str] | None) -> list[str]:
-    """Top chunks by cosine similarity; with names, only chunks mentioning one of them."""
+def _search(cursor, book_id: str, query_vec: np.ndarray, top_k: int, names: list[str] | None,
+            sections: list[int] | None = None) -> list[str]:
+    """Top chunks by cosine similarity; with names, only chunks mentioning one of
+    them; with sections, only chunks from those chapters."""
     if db.is_postgres():
         where, params = "book_id = %s", [book_id]
+        if sections:
+            where += " AND section = ANY(%s)"
+            params.append(list(sections))
         if names is not None:
             patterns = _like_patterns(names)
             if not patterns:
@@ -163,8 +168,11 @@ def _search(cursor, book_id: str, query_vec: np.ndarray, top_k: int, names: list
         )
         return [r["content"] for r in cursor.fetchall()]
 
-    cursor.execute("SELECT content, embedding FROM book_chunks WHERE book_id = ?", (book_id,))
+    cursor.execute("SELECT content, section, embedding FROM book_chunks WHERE book_id = ?", (book_id,))
     rows = cursor.fetchall()
+    if sections:
+        wanted = set(sections)
+        rows = [r for r in rows if r["section"] in wanted]
     if names is not None:
         lowered = [n.strip().lower() for n in names if n and len(n.strip()) >= 2]
         rows = [r for r in rows if any(n in r["content"].lower() for n in lowered)]
@@ -181,24 +189,33 @@ def query_for_character(
     names: list[str],
     query_text: str,
     top_k: int = None,
+    sections: list[int] | None = None,
 ) -> list[str]:
-    """names: the character's name and aliases."""
+    """names: the character's name and aliases. sections: the chapters they
+    appear in; searched first, so an anthology hero's answers come from their
+    own chapter rather than from another hero's with a similar scene.
+
+    Passes, widest last, until enough passages are found: their chapters and
+    their names -> their names anywhere -> plain similarity."""
     top_k = top_k or settings.RETRIEVAL_TOP_K
     query_vec = embed([query_text])[0]
+    enough = max(2, top_k // 2)
+    passes = ([(names, sections)] if sections else []) + [(names, None), (None, None)]
 
-    conn = db.get_db_connection()  # one connection for both passes: setup dominates on remote Postgres
+    combined: list[str] = []
+    conn = db.get_db_connection()  # one connection for every pass: setup dominates on remote Postgres
     try:
         cursor = conn.cursor()
-        # First pass: prefer chunks that actually mention this character
-        docs = _search(cursor, book_id, query_vec, top_k, names)
-        if len(docs) >= max(2, top_k // 2):
-            return docs
-        # Fallback: plain semantic search, no character filter, topped up
-        unfiltered = _search(cursor, book_id, query_vec, top_k, None)
+        for i, (n, secs) in enumerate(passes):
+            found = _search(cursor, book_id, query_vec, top_k, n, secs)
+            combined += [d for d in found if d not in combined]
+            if i == 0 and len(combined) >= enough:
+                break
+            if len(combined) >= top_k:
+                break
     finally:
         conn.close()
 
-    combined = docs + [d for d in unfiltered if d not in docs]
     if not combined:
         logger.warning("Book %s has no indexed passages; chat runs on the profile alone", book_id)
     return combined[:top_k]

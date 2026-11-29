@@ -7,6 +7,8 @@ import EmptyState from "../ui/EmptyState.jsx";
 import Button from "../ui/Button.jsx";
 import Icon from "../ui/Icon.jsx";
 import { SkeletonCharacterCard } from "../ui/Skeleton.jsx";
+import { downloadWiki } from "../../lib/api.js";
+import { useToast } from "../../context/ToastContext.jsx";
 import "../upload/upload-page.css";
 import "./library-page.css";
 
@@ -20,6 +22,19 @@ export default function LibraryPage({ book, groups, onSelectCharacter, onSelectG
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
   const [viewMode, setViewMode] = useState("grid");
+  const [downloading, setDownloading] = useState(false);
+  const toast = useToast();
+
+  const handleDownloadWiki = async () => {
+    setDownloading(true);
+    try {
+      await downloadWiki(book.book_id);
+    } catch (err) {
+      toast.error(err.message || "Couldn't download the wiki.", "Download failed");
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   const isLoading = book.characters == null;
   const hasCharacters = !isLoading && book.characters.length > 0;
@@ -85,6 +100,18 @@ export default function LibraryPage({ book, groups, onSelectCharacter, onSelectG
                 </button>
               ))}
             </div>
+          )}
+          {book.has_wiki && book.status === "ready" && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleDownloadWiki}
+              disabled={downloading}
+              icon={<Icon name="book" size={14} />}
+              title="The book's wiki: characters, chapters, relationships and timeline as linked Markdown (OKF)"
+            >
+              {downloading ? "Preparing…" : "Download wiki"}
+            </Button>
           )}
           <Button variant="ghost" size="sm" onClick={onChangeBook} icon={<Icon name="back" size={14} />}>
             All books

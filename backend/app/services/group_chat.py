@@ -171,6 +171,7 @@ def generate_group_reply(
         chunks = vector_store.query_for_character(
             book_id=book_id,
             names=[character.name, *character.aliases],
+            sections=character.chapters or None,
             query_text=user_message,
             top_k=settings.RETRIEVAL_TOP_K,
         )
@@ -255,6 +256,7 @@ def generate_group_reply_v2(
         chunks = vector_store.query_for_character(
             book_id=character.book_id or "",
             names=[character.name, *character.aliases],
+            sections=character.chapters or None,
             query_text=user_message,
             top_k=settings.RETRIEVAL_TOP_K,
         )

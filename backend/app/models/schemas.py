@@ -54,6 +54,15 @@ class CharactersResponse(BaseModel):
     status: str = "ready"            # ready | reading (more characters coming) | interrupted
     progress: float | None = None    # 0..1 while reading
     message: str = ""
+    has_wiki: bool = False           # an OKF wiki was built (books read since the wiki existed)
+
+
+class WikiPageInfo(BaseModel):
+    path: str
+    kind: str
+    title: str
+    summary: str | None = None
+    content: str | None = None
 
 
 class ChatRequest(BaseModel):

@@ -209,6 +209,23 @@ export async function fetchCharacters(bookId) {
   return response.json();
 }
 
+/** GET /books/{book_id}/wiki/export — saves the book's OKF wiki (Markdown zip). */
+export async function downloadWiki(bookId) {
+  const response = await fetch(`${BASE_URL}/books/${bookId}/wiki/export`, { headers: getHeaders() });
+  if (!response.ok) {
+    throw new ApiError(await parseErrorDetail(response), response.status);
+  }
+  const name = /filename="([^"]+)"/.exec(response.headers.get("content-disposition") || "")?.[1] || "book-wiki.zip";
+  const url = URL.createObjectURL(await response.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 /** DELETE /books/{book_id} */
 export async function deleteBook(bookId) {
   const response = await fetch(`${BASE_URL}/books/${bookId}`, {

@@ -269,7 +269,7 @@ def _merge(findings: list[tuple[Section, dict]], author: str) -> list[dict]:
 
     def new_person(name: str, anchor_title: str | None = None) -> dict:
         p = {"name": name, "aliases": set(), "_keys": set(), "score": 0, "sections": [], "mentions": 0,
-             "best": None, "best_score": -1, "backstory": [], "anchor": anchor_title}
+             "best": None, "best_score": -1, "backstory": [], "anchor": anchor_title, "notes": []}
         people.append(p)
         return p
 
@@ -335,6 +335,7 @@ def _merge(findings: list[tuple[Section, dict]], author: str) -> list[dict]:
                 if _norm(a) in keys or (own and (len(a.split()) == 1 or set(_norm(a).split()) & name_tokens))
             )
         p["aliases"].add(name)
+        p["notes"].append((section.idx, c))  # every window's notes, for the per-book wiki
         p["mentions"] += 1
         p["score"] = max(p["score"], score)
         if section.idx not in p["sections"]:
@@ -384,6 +385,7 @@ def _merge(findings: list[tuple[Section, dict]], author: str) -> list[dict]:
             "_sections": sorted(p["sections"]),
             "_central": p["score"] >= 3,
             "_keys": set(p["_keys"]),
+            "_notes": list(p["notes"]),
         })
     return cast
 

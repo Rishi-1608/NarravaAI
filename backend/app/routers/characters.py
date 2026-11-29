@@ -1,8 +1,8 @@
-from fastapi import APIRouter, HTTPException, Depends
+from fastapi import APIRouter, HTTPException, Depends, Response
 
-from app.models.schemas import CharactersResponse, BookInfo, CharacterProfile
+from app.models.schemas import CharactersResponse, BookInfo, CharacterProfile, WikiPageInfo
 from app.routers.auth import get_current_user
-from app.services import jobs, store, db
+from app.services import db, jobs, okf, store
 
 router = APIRouter(prefix="/books", tags=["characters"])
 
@@ -71,7 +71,45 @@ def list_characters(
         status=status,
         progress=job["progress"] if job and job["stage"] == "characters" else None,
         message=job["message"] if job else "",
+        has_wiki=db.has_wiki(book_id),
     )
+
+
+# --- OKF wiki ----------------------------------------------------------------
+
+def _own_book(book_id: str, user_id: int) -> dict:
+    book = db.get_book(book_id, user_id=user_id)
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found.")
+    return book
+
+
+@router.get("/{book_id}/wiki", response_model=list[WikiPageInfo])
+def list_wiki(book_id: str, current_user: dict = Depends(get_current_user)):
+    _own_book(book_id, current_user["id"])
+    return [WikiPageInfo(**p) for p in db.list_wiki(book_id)]
+
+
+@router.get("/{book_id}/wiki/page", response_model=WikiPageInfo)
+def get_wiki_page(book_id: str, path: str, current_user: dict = Depends(get_current_user)):
+    _own_book(book_id, current_user["id"])
+    page = db.get_wiki_page(book_id, path if path.endswith(".md") else f"{path}.md")
+    if not page:
+        raise HTTPException(status_code=404, detail="That wiki page doesn't exist.")
+    return WikiPageInfo(**{k: v for k, v in page.items() if k != "prompt"})
+
+
+@router.get("/{book_id}/wiki/export")
+def export_wiki(book_id: str, current_user: dict = Depends(get_current_user)):
+    """The whole wiki as a zip of OKF Markdown files."""
+    book = _own_book(book_id, current_user["id"])
+    pages = db.get_wiki_pages(book_id)
+    if not pages:
+        raise HTTPException(status_code=404, detail="This book has no wiki yet. Books get one when they're read again.")
+    data = okf.export_zip(book["title"], pages)
+    name = (okf._slug(book["title"]).replace("_", "-") or "book") + "-wiki.zip"
+    return Response(content=data, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @router.delete("/{book_id}")
