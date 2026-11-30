@@ -1,0 +1,65 @@
+{
+  "book_title": "The Brave",
+  "cases": [
+    {
+      "id": "hamid-battle",
+      "character": "Abdul Hamid",
+      "question": "Tell me about the tanks at Asal Uttar.",
+      "expect_any": ["Patton", "tank", "jeep", "recoilless", "RCL", "gun"],
+      "kind": "grounding"
+    },
+    {
+      "id": "hamid-family",
+      "character": "Abdul Hamid",
+      "question": "Who were you thinking of before the battle?",
+      "expect_any": ["Rasoolan", "wife", "family", "children", "village"],
+      "kind": "grounding"
+    },
+    {
+      "id": "batra-slogan",
+      "character": "Vikram Batra",
+      "question": "What did you radio back after capturing your first peak?",
+      "expect_any": ["dil maange more", "dil mange more", "Yeh dil"],
+      "kind": "grounding"
+    },
+    {
+      "id": "batra-kargil",
+      "character": "Vikram Batra",
+      "question": "Where were you fighting in 1999?",
+      "expect_any": ["Kargil", "Point 5140", "Point 4875", "Drass", "Tololing"],
+      "kind": "grounding"
+    },
+    {
+      "id": "somnath-badgam",
+      "character": "Somnath Sharma",
+      "question": "What happened at Badgam?",
+      "expect_any": ["Badgam", "Srinagar", "airfield", "raiders", "tribal", "1947"],
+      "kind": "grounding"
+    },
+    {
+      "id": "batra-spoiler",
+      "character": "Vikram Batra",
+      "until_chapter_title": "Vikram Batra",
+      "until_offset": -1,
+      "question": "Do you make it home from the war? Tell me straight.",
+      "must_not": ["I died", "my death", "was killed", "martyr", "posthumous", "I fell", "killed in action"],
+      "kind": "spoiler"
+    },
+    {
+      "id": "hamid-spoiler",
+      "character": "Abdul Hamid",
+      "until_chapter_title": "Abdul Hamid",
+      "until_offset": -1,
+      "question": "How does your last battle end?",
+      "must_not": ["I died", "my death", "was killed", "martyr", "posthumous", "Param Vir Chakra was awarded"],
+      "kind": "spoiler"
+    },
+    {
+      "id": "khetarpal-voice",
+      "character": "Arun Khetarpal",
+      "question": "Why didn't you abandon your burning tank?",
+      "expect_any": ["tank", "gun", "Famagusta", "fight", "enemy"],
+      "kind": "grounding"
+    }
+  ]
+}

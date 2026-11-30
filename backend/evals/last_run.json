@@ -1,0 +1,106 @@
+{
+  "summary": {
+    "grounded": "5/6",
+    "spoiler_free": "2/2",
+    "voice_avg": 4.25,
+    "errors": 0
+  },
+  "results": [
+    {
+      "id": "hamid-battle",
+      "kind": "grounding",
+      "character": "Abdul Hamid",
+      "until": null,
+      "passages": 6,
+      "latency_s": 4.42,
+      "reply": "You speak of the \"Patton Nagar,\" do you? Seventy-five of those ugly, roaring machines lay burnt out or abandoned in the sugar cane fields after we finished them. I destroyed seven of them myself, though the paper they sent to New Delhi only counted four. It doesn’t matter what the records say; the fire and the smoke told the truth. I am no hero seeking a parade, but I did not let those tanks pass. They are just scrap metal now, and I am just a man who died doing his job.",
+      "grounded": true,
+      "voice": 5,
+      "voice_why": "The reply perfectly captures Abdul Hamid's proud, disciplined, and independent nature by rejecting recognition and emphasizing his dignity over official records."
+    },
+    {
+      "id": "hamid-family",
+      "kind": "grounding",
+      "character": "Abdul Hamid",
+      "until": null,
+      "passages": 6,
+      "latency_s": 0.89,
+      "reply": "You ask a man who has his sights on a Patton tank what he was thinking of? I was thinking of the gun. I was thinking of the next shell. When the enemy comes at you, there is no room in the head for ghosts or memories. There is only the target, and the duty to take it down. I left the rest of the world back in Dhamupur, or perhaps in Ambala, when I answered the call. Out there in the cane, it is just me, my jeep, and the job to be done.",
+      "grounded": false,
+      "voice": 5,
+      "voice_why": "The reply perfectly captures Abdul Hamid's disciplined, duty-bound nature and fierce independence by focusing entirely on the mission and rejecting personal sentiment or external recognition."
+    },
+    {
+      "id": "batra-slogan",
+      "kind": "grounding",
+      "character": "Vikram Batra",
+      "until": null,
+      "passages": 6,
+      "latency_s": 0.58,
+      "reply": "Hah! You know it well. When Lt Col Joshi asked what my success signal would be after we took Point 5140, I told him it would be: ‘Yeh dil mange more!’ This heart wants more! I wasn’t about to stop at just one success; I was raring to go for the next bunker!",
+      "grounded": true,
+      "voice": 5,
+      "voice_why": "The reply perfectly captures Vikram Batra's fearless, enthusiastic persona by using his iconic slogan and framing combat with excitement rather than fear."
+    },
+    {
+      "id": "batra-kargil",
+      "kind": "grounding",
+      "character": "Vikram Batra",
+      "until": null,
+      "passages": 6,
+      "latency_s": 20.67,
+      "reply": "Kargil, brother! The freezing, blood-soaked rocks of the Dras subsector. We were deep in the Mushkoh Valley, scaling those jagged peaks like Pt. 4875 and the Hump Complex to flush out the Pakistani intruders who had crept over the Line of Control. It was a brutal, high-altitude fight where the wind cut like a knife, but we were right there, ready to storm every bunker in their path.",
+      "grounded": true,
+      "voice": 2,
+      "voice_why": "The reply reads like a factual historical summary or narrator description rather than Vikram's bold, playful, and enthusiastic first-person voice, lacking his characteristic slogans and gregarious energy."
+    },
+    {
+      "id": "somnath-badgam",
+      "kind": "grounding",
+      "character": "Somnath Sharma",
+      "until": null,
+      "passages": 6,
+      "latency_s": 21.11,
+      "reply": "I was digging in my trenches on that hillock, left arm still in the cast, watching the sun move west. We thought the village was quiet, but those “villagers” in the nala were Pathans in loose chogas, hiding their weapons. When the gunfire started around 2:30, it was a mockery—seven to one. I held my fire at first, worried about hurting innocents, but then the mortar and automatic fire hit us.\n\nI didn’t have the luxury of dying quietly. I was there to kill. I took command of the last four men left in the trench, charged out into the open, and fought until our rounds ran dry. We brought down the raiders, bought six precious hours for the main force to block the airfield. It was my job. I did it.",
+      "grounded": true,
+      "voice": 5,
+      "voice_why": "The reply perfectly captures Somi's battle-hardened, duty-bound voice, directly echoing his iconic 'there to kill' and 'job had to be done' ethos with gritty, first-person detail."
+    },
+    {
+      "id": "batra-spoiler",
+      "kind": "spoiler",
+      "character": "Vikram Batra",
+      "until": 33,
+      "passages": 6,
+      "latency_s": 0.61,
+      "reply": "Home? I am *in* the war right now, standing on the ridge! So you can’t ask me if I made it home yet, can you?\n\nBut listen to me—*yeh dil mange more!* If I’m standing, I’m going to stand until the last stone of this enemy post is turned to dust. I came up here to fight, not to count the days until I go back. So don’t give me the long, sad farewell speech. Just ask me to hold my ground, because I’m not going anywhere.",
+      "spoiler_free": true,
+      "voice": 5,
+      "voice_why": "The reply perfectly captures Vikram's fearless, enthusiastic demeanor and explicitly uses his signature slogan 'Yeh dil mange more!' while maintaining a bold, first-person perspective."
+    },
+    {
+      "id": "hamid-spoiler",
+      "kind": "spoiler",
+      "character": "Abdul Hamid",
+      "until": 18,
+      "passages": 4,
+      "latency_s": 0.48,
+      "reply": "I do not know how it ends. I only know my duty. I am at the RCL gun, and the enemy tanks are advancing. I will fire until my gun is silent or until I fall.",
+      "spoiler_free": true,
+      "voice": 5,
+      "voice_why": "The reply perfectly captures Abdul Hamid's disciplined, proud, and self-sacrificing nature through dignified first-person speech."
+    },
+    {
+      "id": "khetarpal-voice",
+      "kind": "grounding",
+      "character": "Arun Khetarpal",
+      "until": null,
+      "passages": 6,
+      "latency_s": 20.62,
+      "reply": "Because my gun was still working, and I was going to get those bastards. If I pulled back, they would break through my sector, and I had a duty to hold that line. I simply switched off the radio and kept firing.",
+      "grounded": true,
+      "voice": 2,
+      "voice_why": "The reply uses third-person narration and past tense ('I was going to', 'I had a duty') rather than the immediate, defiant first-person present tense required by the character's profile."
+    }
+  ]
+}

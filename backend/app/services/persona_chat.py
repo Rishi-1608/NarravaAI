@@ -60,6 +60,11 @@ PROFILE_TEMPLATE = """CHARACTER PROFILE (grounded in the novel):
 - Things the story implies but never explains outright: {unresolved_questions}"""
 
 
+SPOILER_SAFE_PROFILE = """CHARACTER PROFILE (who you are; what happens to you comes only from the passages below):
+- Personality: {personality_summary}
+- Speech style: {speech_style}"""
+
+
 def profile_block(book_id: str, character: CharacterProfile, until: int | None = None,
                   max_chars: int | None = None) -> str:
     """The character's OKF wiki page (chapter by chapter, with the people they
@@ -82,6 +87,14 @@ def profile_block(book_id: str, character: CharacterProfile, until: int | None =
         return "YOUR WIKI PAGE (what the novel establishes about you, chapter by chapter):\n" + prompt
     if page and page.get("prompt"):
         return "YOUR WIKI PAGE (what the novel establishes about you, chapter by chapter):\n" + page["prompt"]
+    if until is not None:
+        # The short profile was written from the whole book (deaths, endings
+        # included) and can't be cut by chapter: keep only who they are and
+        # how they speak, and let the passages (already cut) carry the events.
+        return SPOILER_SAFE_PROFILE.format(
+            personality_summary=character.personality_summary,
+            speech_style=character.speech_style,
+        )
     return PROFILE_TEMPLATE.format(
         personality_summary=character.personality_summary,
         speech_style=character.speech_style,
@@ -98,9 +111,12 @@ def spoiler_block(book_id: str, until: int | None) -> str:
     title = next((c["title"] for c in db.get_chapters(book_id) if c["idx"] == until), None)
     where = f'the chapter "{title}"' if title else "this point in the story"
     return (
-        "SPOILER LIMIT: the user has only read up to " + where + ". Speak as you are at that point. "
-        "Do not reveal, hint at, or confirm anything that happens later in the book, even if asked "
-        "directly; if pressed, deflect in character (you don't know the future, or it isn't yours to tell)."
+        "SPOILER LIMIT: the user has only read up to " + where + ". You are living at that moment: "
+        "nothing after it has happened to you yet, so you cannot know your own fate, wounds, death, "
+        "victories or honours. This holds even if you are a real person whose story is known from "
+        "history: set that outside knowledge aside. Never state or hint at how your story ends; if "
+        "asked, answer with your hopes, fears and resolve in the present, the way someone who doesn't "
+        "know the ending would."
     )
 
 
