@@ -1,5 +1,8 @@
 import logging
+import json
+
 from fastapi import APIRouter, HTTPException, Depends
+from fastapi.responses import StreamingResponse
 
 from app.models.schemas import ChatRequest, ChatResponse
 from app.routers.auth import get_current_user
@@ -31,7 +34,8 @@ def chat_with_character(
 
     try:
         reply, num_chunks = persona_chat.generate_reply(
-            book_id, character, body.message, user_id=current_user["id"], scenario=scenario
+            book_id, character, body.message, user_id=current_user["id"], scenario=scenario,
+            until=body.until_chapter,
         )
     except LLMError as e:
         logger.warning("%s failed: %s", "chat", e)
@@ -44,6 +48,44 @@ def chat_with_character(
         reply=reply,
         used_context_chunks=num_chunks,
     )
+
+
+@router.post("/{book_id}/{character_id}/stream")
+def stream_chat_with_character(
+    book_id: str,
+    character_id: str,
+    body: ChatRequest,
+    scenario: str | None = None,
+    current_user: dict = Depends(get_current_user),
+):
+    """The reply as it is written, as Server-Sent Events:
+    ``data: {"delta": "..."}`` pieces, then ``data: {"done": true}``, or
+    ``data: {"error": "..."}`` if no AI provider answered."""
+    if not store.get_book(book_id, user_id=current_user["id"]):
+        raise HTTPException(status_code=404, detail="Book not found.")
+    character = store.get_character(book_id, character_id, user_id=current_user["id"])
+    if not character:
+        raise HTTPException(status_code=404, detail="Character not found in this book.")
+    if not body.message.strip():
+        raise HTTPException(status_code=400, detail="Message cannot be empty.")
+
+    def events():
+        try:
+            for piece in persona_chat.stream_reply(
+                book_id, character, body.message, user_id=current_user["id"],
+                scenario=scenario, until=body.until_chapter,
+            ):
+                yield f"data: {json.dumps({'delta': piece})}\n\n"
+            yield 'data: {"done": true}\n\n'
+        except LLMError as e:
+            logger.warning("%s failed: %s", "chat stream", e)
+            yield f"data: {json.dumps({'error': 'The AI service didn' + chr(39) + 't answer. Wait a moment and send it again.'})}\n\n"
+        except Exception as e:
+            logger.exception("chat stream failed")
+            yield f"data: {json.dumps({'error': f'Chat generation failed: {e}'})}\n\n"
+
+    return StreamingResponse(events(), media_type="text/event-stream",
+                             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
 @router.get("/{book_id}/{character_id}/history", response_model=list[dict])

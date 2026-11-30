@@ -148,11 +148,15 @@ def _like_patterns(names: list[str]) -> list[str]:
 
 
 def _search(cursor, book_id: str, query_vec: np.ndarray, top_k: int, names: list[str] | None,
-            sections: list[int] | None = None) -> list[str]:
+            sections: list[int] | None = None, max_section: int | None = None) -> list[str]:
     """Top chunks by cosine similarity; with names, only chunks mentioning one of
-    them; with sections, only chunks from those chapters."""
+    them; with sections, only chunks from those chapters; with max_section, only
+    chunks up to that chapter (spoiler limit)."""
     if db.is_postgres():
         where, params = "book_id = %s", [book_id]
+        if max_section is not None:
+            where += " AND section <= %s"
+            params.append(max_section)
         if sections:
             where += " AND section = ANY(%s)"
             params.append(list(sections))
@@ -170,6 +174,8 @@ def _search(cursor, book_id: str, query_vec: np.ndarray, top_k: int, names: list
 
     cursor.execute("SELECT content, section, embedding FROM book_chunks WHERE book_id = ?", (book_id,))
     rows = cursor.fetchall()
+    if max_section is not None:
+        rows = [r for r in rows if r["section"] is not None and r["section"] <= max_section]
     if sections:
         wanted = set(sections)
         rows = [r for r in rows if r["section"] in wanted]
@@ -190,16 +196,20 @@ def query_for_character(
     query_text: str,
     top_k: int = None,
     sections: list[int] | None = None,
+    max_section: int | None = None,
 ) -> list[str]:
     """names: the character's name and aliases. sections: the chapters they
     appear in; searched first, so an anthology hero's answers come from their
     own chapter rather than from another hero's with a similar scene.
+    max_section: never return passages after this chapter (spoiler limit).
 
     Passes, widest last, until enough passages are found: their chapters and
     their names -> their names anywhere -> plain similarity."""
     top_k = top_k or settings.RETRIEVAL_TOP_K
     query_vec = embed([query_text])[0]
     enough = max(2, top_k // 2)
+    if max_section is not None and sections:
+        sections = [s for s in sections if s <= max_section] or None
     passes = ([(names, sections)] if sections else []) + [(names, None), (None, None)]
 
     combined: list[str] = []
@@ -207,7 +217,7 @@ def query_for_character(
     try:
         cursor = conn.cursor()
         for i, (n, secs) in enumerate(passes):
-            found = _search(cursor, book_id, query_vec, top_k, n, secs)
+            found = _search(cursor, book_id, query_vec, top_k, n, secs, max_section)
             combined += [d for d in found if d not in combined]
             if i == 0 and len(combined) >= enough:
                 break

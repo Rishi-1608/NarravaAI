@@ -1,6 +1,6 @@
 from fastapi import APIRouter, HTTPException, Depends, Response
 
-from app.models.schemas import CharactersResponse, BookInfo, CharacterProfile, WikiPageInfo
+from app.models.schemas import CharactersResponse, BookInfo, ChapterInfo, CharacterProfile, WikiPageInfo
 from app.routers.auth import get_current_user
 from app.services import db, jobs, okf, store
 
@@ -72,6 +72,10 @@ def list_characters(
         progress=job["progress"] if job and job["stage"] == "characters" else None,
         message=job["message"] if job else "",
         has_wiki=db.has_wiki(book_id),
+        chapters=[
+            ChapterInfo(idx=c["idx"], title=c["title"], part=c.get("part") or "")
+            for c in db.get_chapters(book_id) if c["kind"] != "skip"
+        ],
     )
 
 
@@ -97,6 +101,31 @@ def get_wiki_page(book_id: str, path: str, current_user: dict = Depends(get_curr
     if not page:
         raise HTTPException(status_code=404, detail="That wiki page doesn't exist.")
     return WikiPageInfo(**{k: v for k, v in page.items() if k != "prompt"})
+
+
+@router.post("/{book_id}/wiki/rebuild", response_model=list[WikiPageInfo])
+def rebuild_wiki(book_id: str, current_user: dict = Depends(get_current_user)):
+    """Build a wiki for a book read before wikis existed, from its stored
+    chapters and character profiles (no LLM calls). Books read since then
+    already have a richer, chapter-by-chapter one, which is left alone."""
+    book = store.get_book(book_id, user_id=current_user["id"])
+    if not book:
+        raise HTTPException(status_code=404, detail="Book not found.")
+    if db.has_wiki(book_id):
+        raise HTTPException(status_code=409, detail="This book already has a wiki.")
+    status, _ = _status(book)
+    if status == "reading":
+        raise HTTPException(status_code=409, detail="This book is still being read; its wiki comes when it's done.")
+    chapters = db.get_chapters(book_id)
+    if not chapters:
+        raise HTTPException(status_code=422, detail="This book has no chapter list to build a wiki from.")
+    pages = okf.build_from_profiles(
+        {"title": book.get("title") or "", "author": book.get("author") or ""},
+        chapters,
+        list(book["characters"].values()),
+    )
+    db.save_wiki(book_id, pages)
+    return [WikiPageInfo(path=p.path, kind=p.kind, title=p.title, summary=p.summary) for p in pages]
 
 
 @router.get("/{book_id}/wiki/export")

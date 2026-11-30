@@ -24,7 +24,12 @@ import logging
 from app.core.config import settings
 from app.models.schemas import CharacterProfile
 from app.services import store, vector_store
+from app.services import persona_chat
 from app.services.llm_client import chat_completion
+
+# Several characters answer in one turn on Groq's ~8k tokens/minute free tier,
+# so each gets a shorter wiki page than a one-on-one chat does.
+GROUP_PROFILE_CHARS = 2000
 
 logger = logging.getLogger(__name__)
 
@@ -56,12 +61,9 @@ and never refer to "the text" or "the novel" as an outside observer would.
 
 {scenario_block}
 
-CHARACTER PROFILE (grounded in the novel):
-- Personality: {personality_summary}
-- Speech style: {speech_style}
-- Known backstory: {known_backstory}
-- Key relationships: {key_relationships}
-- Things the story implies but never explains outright: {unresolved_questions}
+{spoiler_block}
+
+{profile_block}
 
 OTHER PEOPLE IN THIS GROUP CHAT RIGHT NOW:
 {other_members}
@@ -149,6 +151,7 @@ def generate_group_reply(
     characters: list[CharacterProfile],
     user_message: str,
     user_id: int,
+    until: int | None = None,
 ) -> list[dict]:
     """Returns a list of {character_id, character_name, reply, used_context_chunks},
     one entry per character who chose to speak this turn (may be empty in theory,
@@ -174,6 +177,7 @@ def generate_group_reply(
             sections=character.chapters or None,
             query_text=user_message,
             top_k=settings.RETRIEVAL_TOP_K,
+            max_section=until,
         )
         context = (
             "\n\n---\n\n".join(chunks)
@@ -190,11 +194,10 @@ def generate_group_reply(
 
         system_prompt = GROUP_PERSONA_SYSTEM_TEMPLATE.format(
             name=character.name,
-            personality_summary=character.personality_summary,
-            speech_style=character.speech_style,
-            known_backstory=character.known_backstory,
-            key_relationships=character.key_relationships,
-            unresolved_questions=character.unresolved_questions or "None noted.",
+            profile_block=persona_chat.profile_block(
+                character.book_id or book_id, character, until=until, max_chars=GROUP_PROFILE_CHARS
+            ),
+            spoiler_block=persona_chat.spoiler_block(book_id, until) if until is not None else "",
             other_members=_format_members(characters, exclude_id=character.id),
             context=context,
             history=_format_history(history),
@@ -239,6 +242,7 @@ def generate_group_reply_v2(
     scenario: str | None = None,
 ) -> list[dict]:
     by_id = {c.id: c for c in characters}
+    book_id, until = "", None  # cross-book scene: no single book, so no spoiler limit
 
     history = store.get_group_history(group_id, user_id=user_id, limit=30, scenario=scenario)
     speaker_ids = _decide_speakers(characters, history, user_message)
@@ -259,6 +263,7 @@ def generate_group_reply_v2(
             sections=character.chapters or None,
             query_text=user_message,
             top_k=settings.RETRIEVAL_TOP_K,
+            max_section=until,
         )
         context = (
             "\n\n---\n\n".join(chunks)
@@ -285,11 +290,10 @@ def generate_group_reply_v2(
 
         system_prompt = GROUP_PERSONA_SYSTEM_TEMPLATE.format(
             name=character.name,
-            personality_summary=character.personality_summary,
-            speech_style=character.speech_style,
-            known_backstory=character.known_backstory,
-            key_relationships=character.key_relationships,
-            unresolved_questions=character.unresolved_questions or "None noted.",
+            profile_block=persona_chat.profile_block(
+                character.book_id or book_id, character, until=until, max_chars=GROUP_PROFILE_CHARS
+            ),
+            spoiler_block=persona_chat.spoiler_block(book_id, until) if until is not None else "",
             other_members=_format_members(characters, exclude_id=character.id),
             context=context,
             history=_format_history(history),

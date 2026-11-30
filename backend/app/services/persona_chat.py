@@ -6,7 +6,7 @@ things the novel implies but never states outright.
 from app.core.config import settings
 from app.models.schemas import CharacterProfile
 from app.services import db, okf, store, vector_store
-from app.services.llm_client import chat_completion
+from app.services.llm_client import chat_completion, chat_stream
 
 PERSONA_SYSTEM_TEMPLATE = """You are role-playing as {name}, a character from a novel. \
 Stay fully in character at all times. Never break the fourth wall, never mention \
@@ -14,6 +14,8 @@ that you are an AI, and never refer to "the text" or "the novel" as an outside \
 observer would — you ARE this character living their story.
 
 {scenario_block}
+
+{spoiler_block}
 
 {profile_block}
 
@@ -34,13 +36,15 @@ because you do — you lived it.
 question genuinely calls for more."""
 
 
-def _build_context_block(book_id: str, character: CharacterProfile, user_message: str) -> tuple[str, int]:
+def _build_context_block(book_id: str, character: CharacterProfile, user_message: str,
+                         until: int | None = None) -> tuple[str, int]:
     chunks = vector_store.query_for_character(
         book_id=book_id,
         names=[character.name, *character.aliases],
         sections=character.chapters or None,
         query_text=user_message,
         top_k=settings.RETRIEVAL_TOP_K,
+        max_section=until,
     )
     if not chunks:
         return "(no directly relevant passage found — rely on the character profile)", 0
@@ -56,13 +60,26 @@ PROFILE_TEMPLATE = """CHARACTER PROFILE (grounded in the novel):
 - Things the story implies but never explains outright: {unresolved_questions}"""
 
 
-def _profile_block(book_id: str, character: CharacterProfile) -> str:
+def profile_block(book_id: str, character: CharacterProfile, until: int | None = None,
+                  max_chars: int | None = None) -> str:
     """The character's OKF wiki page (chapter by chapter, with the people they
-    are linked to) when the book has one, else the short profile."""
+    are linked to) when the book has one, else the short profile.
+    until: cut the page after this chapter (spoiler limit).
+    max_chars: a smaller budget (group chat puts several pages in play)."""
     try:
         page = db.get_wiki_page(book_id, okf.character_path(character.id))
     except Exception:
         page = None
+    if page and page.get("content") and (until is not None or max_chars):
+        content = page["content"] if until is None else okf.page_until(page["content"], until)
+        people = {
+            p["path"].removeprefix("characters/").removesuffix(".md"): (p["title"], p.get("summary") or "")
+            for p in db.list_wiki(book_id) if p["kind"] == "character"
+        }
+        prompt = okf.render_prompt(content, people, character.id,
+                                   max_chars=max_chars or okf.PROMPT_PAGE_CHARS,
+                                   max_people=okf.PROMPT_PEOPLE if not max_chars else 4)
+        return "YOUR WIKI PAGE (what the novel establishes about you, chapter by chapter):\n" + prompt
     if page and page.get("prompt"):
         return "YOUR WIKI PAGE (what the novel establishes about you, chapter by chapter):\n" + page["prompt"]
     return PROFILE_TEMPLATE.format(
@@ -74,24 +91,41 @@ def _profile_block(book_id: str, character: CharacterProfile) -> str:
     )
 
 
-def generate_reply(book_id: str, character: CharacterProfile, user_message: str, user_id: int, scenario: str | None = None) -> tuple[str, int]:
-    context, num_chunks = _build_context_block(book_id, character, user_message)
+def spoiler_block(book_id: str, until: int | None) -> str:
+    """Instruction for "the reader has only read up to chapter N"."""
+    if until is None:
+        return ""
+    title = next((c["title"] for c in db.get_chapters(book_id) if c["idx"] == until), None)
+    where = f'the chapter "{title}"' if title else "this point in the story"
+    return (
+        "SPOILER LIMIT: the user has only read up to " + where + ". Speak as you are at that point. "
+        "Do not reveal, hint at, or confirm anything that happens later in the book, even if asked "
+        "directly; if pressed, deflect in character (you don't know the future, or it isn't yours to tell)."
+    )
 
-    scenario_block = ""
-    if scenario:
-        scenario_block = (
-            f"HYPOTHETICAL 'WHAT IF' SCENARIO ACTIVATED:\n"
-            f"Scenario: \"{scenario}\"\n"
-            f"Adopt this hypothetical scenario as truth. Adjust your feelings, knowledge, relationships, "
-            f"and actions accordingly. Maintain your core personality, voice, and speech style, but reason "
-            f"as if this scenario actually occurred."
-        )
 
+def scenario_text(scenario: str | None) -> str:
+    if not scenario:
+        return ""
+    return (
+        f"HYPOTHETICAL 'WHAT IF' SCENARIO ACTIVATED:\n"
+        f"Scenario: \"{scenario}\"\n"
+        f"Adopt this hypothetical scenario as truth. Adjust your feelings, knowledge, relationships, "
+        f"and actions accordingly. Maintain your core personality, voice, and speech style, but reason "
+        f"as if this scenario actually occurred."
+    )
+
+
+def _prepare(book_id: str, character: CharacterProfile, user_message: str, user_id: int,
+             scenario: str | None, until: int | None) -> tuple[str, str, int]:
+    """(system prompt, user prompt, passages used)."""
+    context, num_chunks = _build_context_block(book_id, character, user_message, until)
     system_prompt = PERSONA_SYSTEM_TEMPLATE.format(
         name=character.name,
-        profile_block=_profile_block(book_id, character),
+        profile_block=profile_block(book_id, character, until=until),
         context=context,
-        scenario_block=scenario_block,
+        scenario_block=scenario_text(scenario),
+        spoiler_block=spoiler_block(book_id, until),
     )
 
     history = store.get_history(book_id, character.id, user_id=user_id, limit=10, scenario=scenario)
@@ -101,9 +135,13 @@ def generate_reply(book_id: str, character: CharacterProfile, user_message: str,
             f"{'User' if h['role'] == 'user' else character.name}: {h['content']}"
             for h in history
         )
-
     user_prompt = f"{history_block}\n\nUser says: {user_message}".strip()
+    return system_prompt, user_prompt, num_chunks
 
+
+def generate_reply(book_id: str, character: CharacterProfile, user_message: str, user_id: int,
+                   scenario: str | None = None, until: int | None = None) -> tuple[str, int]:
+    system_prompt, user_prompt, num_chunks = _prepare(book_id, character, user_message, user_id, scenario, until)
     reply = chat_completion(
         system_prompt=system_prompt,
         user_prompt=user_prompt,
@@ -111,8 +149,24 @@ def generate_reply(book_id: str, character: CharacterProfile, user_message: str,
         max_tokens=400,
         task="chat",
     )
-
     store.append_message(book_id, character.id, "user", user_message, user_id=user_id, scenario=scenario)
     store.append_message(book_id, character.id, "assistant", reply, user_id=user_id, scenario=scenario)
-
     return reply, num_chunks
+
+
+def stream_reply(book_id: str, character: CharacterProfile, user_message: str, user_id: int,
+                 scenario: str | None = None, until: int | None = None):
+    """Like generate_reply, but yields the reply in pieces. Raises LLMError
+    before the first piece if no provider answers. The exchange is saved once
+    the reply is complete (a reply cut off mid-way is saved as far as it got)."""
+    system_prompt, user_prompt, _ = _prepare(book_id, character, user_message, user_id, scenario, until)
+    pieces: list[str] = []
+    try:
+        for piece in chat_stream(system_prompt, user_prompt, temperature=0.8, max_tokens=400, task="chat"):
+            pieces.append(piece)
+            yield piece
+    finally:
+        reply = "".join(pieces).strip()
+        if reply:
+            store.append_message(book_id, character.id, "user", user_message, user_id=user_id, scenario=scenario)
+            store.append_message(book_id, character.id, "assistant", reply, user_id=user_id, scenario=scenario)

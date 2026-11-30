@@ -333,3 +333,81 @@ def export_zip(book_title: str, pages: list[dict]) -> bytes:
         for p in pages:
             zf.writestr(f"{root}/{p['path']}", p["content"])
     return buf.getvalue()
+
+
+# --- Prompts rendered at chat time (spoiler limit, smaller budgets) ----------
+
+_CHAPTER_REF = re.compile(r"\[\[chapters/(\d{3})-")
+
+
+def page_until(content: str, until: int) -> str:
+    """The character page as the reader knows it after chapter ``until``:
+    chapter sections after it, relationships first stated after it, and the
+    open questions (which hint at the whole book) are dropped."""
+    out: list[str] = []
+    section = ""
+    skipping = False
+    for line in content.split("\n"):
+        if line.startswith("## "):
+            section = line.strip()
+            skipping = section == "## Open questions"
+        elif line.startswith("### "):
+            m = _CHAPTER_REF.search(line)
+            skipping = bool(m) and int(m.group(1)) > until
+        elif section == "## Relationships" and line.startswith("- "):
+            refs = [int(x) for x in _CHAPTER_REF.findall(line)]
+            if refs and min(refs) > until:
+                continue
+        if not skipping:
+            out.append(line)
+    return "\n".join(out)
+
+
+def render_prompt(content: str, people: dict[str, tuple[str, str]], self_id: str,
+                  max_chars: int = PROMPT_PAGE_CHARS, max_people: int = PROMPT_PEOPLE) -> str:
+    """Plain-text prompt for a character page. people: id -> (name, one-line summary)."""
+    prompt = to_plain(content)
+    if len(prompt) > max_chars:
+        prompt = prompt[:max_chars].rsplit("\n", 1)[0] + "\n…"
+    linked = [c for c in _linked_characters(content) if c != self_id and c in people][:max_people]
+    if linked:
+        prompt += "\n\nPEOPLE IN YOUR LIFE:\n" + "\n".join(
+            f"- {people[c][0]}: {people[c][1] or 'appears in your story.'}" for c in linked
+        )
+    return prompt
+
+
+def build_from_profiles(meta: dict, chapters: list[dict], characters: list) -> list[Page]:
+    """A wiki for a book read before wikis existed, from what was stored then:
+    the chapter list (with summaries) and the final character profiles. No
+    LLM calls. Each profile's facts are filed under the chapter the character
+    first appears in, since per-chapter notes weren't kept."""
+    from types import SimpleNamespace
+
+    sections = [
+        SimpleNamespace(idx=c["idx"], title=c["title"], kind=c.get("kind") or "content",
+                        part=c.get("part") or "", summary=c.get("summary") or "",
+                        start_page=c.get("start_page") or 0, end_page=c.get("end_page") or 0)
+        for c in chapters
+    ]
+    readable = {s.idx for s in sections if s.kind != "skip"}
+    cast, ids = [], []
+    for ch in characters:
+        secs = [i for i in (ch.chapters or []) if i in readable]
+        first = secs[0] if secs else (min(readable) if readable else 0)
+        cast.append({
+            "name": ch.name,
+            "aliases": list(ch.aliases or []),
+            "personality_summary": ch.personality_summary,
+            "speech_style": ch.speech_style,
+            "_sections": secs,
+            "_central": (ch.role or "") == "lead",
+            "_notes": [(first, {
+                "known_backstory": ch.known_backstory,
+                "key_relationships": ch.key_relationships,
+                "unresolved_questions": ch.unresolved_questions,
+                "personality_summary": "",
+            })],
+        })
+        ids.append(ch.id)
+    return build(meta, sections, cast, ids)

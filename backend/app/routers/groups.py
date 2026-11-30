@@ -308,6 +308,7 @@ def chat_with_group(
             characters=characters,
             user_message=body.message,
             user_id=current_user["id"],
+            until=body.until_chapter,
         )
     except LLMError as e:
         logger.warning("%s failed: %s", "groups", e)

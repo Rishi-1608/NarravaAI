@@ -55,6 +55,13 @@ class CharactersResponse(BaseModel):
     progress: float | None = None    # 0..1 while reading
     message: str = ""
     has_wiki: bool = False           # an OKF wiki was built (books read since the wiki existed)
+    chapters: list["ChapterInfo"] = Field(default_factory=list)  # readable chapters, for the spoiler limit
+
+
+class ChapterInfo(BaseModel):
+    idx: int
+    title: str
+    part: str = ""
 
 
 class WikiPageInfo(BaseModel):
@@ -67,6 +74,7 @@ class WikiPageInfo(BaseModel):
 
 class ChatRequest(BaseModel):
     message: str
+    until_chapter: int | None = None  # spoiler limit: the reader has read up to this chapter idx
 
 
 class ChatResponse(BaseModel):
@@ -100,6 +108,7 @@ class GroupMembersUpdateRequest(BaseModel):
 
 class GroupChatRequest(BaseModel):
     message: str
+    until_chapter: int | None = None  # spoiler limit (book groups only)
 
 
 class GroupChatTurnMessage(BaseModel):
