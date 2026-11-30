@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     LLM_FAILURE_THRESHOLD: int = 3      # consecutive failures before skipping a provider
     LLM_COOLDOWN_S: int = 60            # how long to skip it
 
+    # --- Error tracking (optional) ---
+    SENTRY_DSN: str = ""
+
     # --- Embeddings / retrieval ---
     EMBEDDING_MODEL: str = "all-MiniLM-L6-v2"
     EMBEDDING_DIM: int = 384                     # must match EMBEDDING_MODEL; fixed in the book_chunks schema

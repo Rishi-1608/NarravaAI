@@ -14,6 +14,21 @@ logging.basicConfig(
 )
 logger = logging.getLogger(__name__)
 
+# Error tracking: on only when SENTRY_DSN is set (Render env). Unhandled
+# exceptions and ERROR log lines (e.g. a retired Groq model) are reported.
+if settings.SENTRY_DSN:
+    try:
+        import sentry_sdk
+
+        sentry_sdk.init(
+            dsn=settings.SENTRY_DSN,
+            environment="render" if os.getenv("RENDER") else "local",
+            traces_sample_rate=0.0,   # errors only: stay inside the free tier
+        )
+        logger.info("Sentry error tracking on")
+    except Exception as exc:  # never let monitoring stop the app
+        logger.warning("Sentry not started: %s", exc)
+
 app = FastAPI(
     title="Novel Character Chat API",
     description=(
