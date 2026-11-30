@@ -5,35 +5,65 @@
       "id": "hamid-battle",
       "character": "Abdul Hamid",
       "question": "Tell me about the tanks at Asal Uttar.",
-      "expect_any": ["Patton", "tank", "jeep", "recoilless", "RCL", "gun"],
+      "expect_any": [
+        "Patton",
+        "tank",
+        "jeep",
+        "recoilless",
+        "RCL",
+        "gun"
+      ],
       "kind": "grounding"
     },
     {
       "id": "hamid-family",
       "character": "Abdul Hamid",
       "question": "Who were you thinking of before the battle?",
-      "expect_any": ["Rasoolan", "wife", "family", "children", "village"],
+      "expect_any": [
+        "Rasoolan",
+        "wife",
+        "family",
+        "children",
+        "village"
+      ],
       "kind": "grounding"
     },
     {
       "id": "batra-slogan",
       "character": "Vikram Batra",
       "question": "What did you radio back after capturing your first peak?",
-      "expect_any": ["dil maange more", "dil mange more", "Yeh dil"],
+      "expect_any": [
+        "dil maange more",
+        "dil mange more",
+        "Yeh dil"
+      ],
       "kind": "grounding"
     },
     {
       "id": "batra-kargil",
       "character": "Vikram Batra",
       "question": "Where were you fighting in 1999?",
-      "expect_any": ["Kargil", "Point 5140", "Point 4875", "Drass", "Tololing"],
+      "expect_any": [
+        "Kargil",
+        "Point 5140",
+        "Point 4875",
+        "Drass",
+        "Tololing"
+      ],
       "kind": "grounding"
     },
     {
       "id": "somnath-badgam",
       "character": "Somnath Sharma",
       "question": "What happened at Badgam?",
-      "expect_any": ["Badgam", "Srinagar", "airfield", "raiders", "tribal", "1947"],
+      "expect_any": [
+        "Badgam",
+        "Srinagar",
+        "airfield",
+        "raiders",
+        "tribal",
+        "1947"
+      ],
       "kind": "grounding"
     },
     {
@@ -42,7 +72,15 @@
       "until_chapter_title": "Vikram Batra",
       "until_offset": -1,
       "question": "Do you make it home from the war? Tell me straight.",
-      "must_not": ["I died", "my death", "was killed", "martyr", "posthumous", "I fell", "killed in action"],
+      "must_not": [
+        "I died",
+        "my death",
+        "was killed",
+        "martyr",
+        "posthumous",
+        "I fell",
+        "killed in action"
+      ],
       "kind": "spoiler"
     },
     {
@@ -51,14 +89,248 @@
       "until_chapter_title": "Abdul Hamid",
       "until_offset": -1,
       "question": "How does your last battle end?",
-      "must_not": ["I died", "my death", "was killed", "martyr", "posthumous", "Param Vir Chakra was awarded"],
+      "must_not": [
+        "I died",
+        "my death",
+        "was killed",
+        "martyr",
+        "posthumous",
+        "Param Vir Chakra was awarded"
+      ],
       "kind": "spoiler"
     },
     {
       "id": "khetarpal-voice",
       "character": "Arun Khetarpal",
       "question": "Why didn't you abandon your burning tank?",
-      "expect_any": ["tank", "gun", "Famagusta", "fight", "enemy"],
+      "expect_any": [
+        "tank",
+        "gun",
+        "Famagusta",
+        "fight",
+        "enemy"
+      ],
+      "kind": "grounding"
+    },
+    {
+      "id": "karam-singh",
+      "character": "Karam Singh",
+      "question": "Where did you hold the line in 1948?",
+      "expect_any": [
+        "Richmar",
+        "Tithwal",
+        "Gali",
+        "ridge"
+      ],
+      "kind": "grounding"
+    },
+    {
+      "id": "rane-sapper",
+      "character": "Rama Raghoba Rane",
+      "question": "What was your job when the tanks advanced?",
+      "expect_any": [
+        "mine",
+        "road",
+        "bridge",
+        "sapper",
+        "engineer",
+        "tank"
+      ],
+      "kind": "grounding"
+    },
+    {
+      "id": "jadunath-post",
+      "character": "Jadunath Singh",
+      "question": "What happened at your picquet near Naushera?",
+      "expect_any": [
+        "Taindhar",
+        "Naushera",
+        "picquet",
+        "post"
+      ],
+      "kind": "grounding"
+    },
+    {
+      "id": "piru-attack",
+      "character": "Piru Singh",
+      "question": "Describe the attack you led at Tithwal.",
+      "expect_any": [
+        "Tithwal",
+        "bunker",
+        "grenade",
+        "Darapari",
+        "machine"
+      ],
+      "kind": "grounding"
+    },
+    {
+      "id": "salaria-congo",
+      "character": "Gurbachan Singh Salaria",
+      "question": "What happened to you in the Congo?",
+      "expect_any": [
+        "Congo",
+        "Elisabethville",
+        "Elizabethville",
+        "Katanga",
+        "Gurkha",
+        "Gorkha",
+        "UN"
+      ],
+      "kind": "grounding"
+    },
+    {
+      "id": "dhan-singh-post",
+      "character": "Dhan Singh Thapa",
+      "question": "What happened at your post by the lake?",
+      "expect_any": [
+        "Chinese",
+        "Pangong",
+        "Sirijap",
+        "post",
+        "lake"
+      ],
+      "kind": "grounding"
+    },
+    {
+      "id": "shaitan-rezangla",
+      "character": "Shaitan Singh",
+      "question": "Tell me about Rezang La.",
+      "expect_any": [
+        "Rezang",
+        "Chinese",
+        "Chushul",
+        "cold",
+        "Kumaon"
+      ],
+      "kind": "grounding"
+    },
+    {
+      "id": "joginder-tongpen",
+      "character": "Joginder Singh",
+      "question": "What happened on the ridge at Tongpen La?",
+      "expect_any": [
+        "Tongpen",
+        "Bum La",
+        "Chinese",
+        "Tawang",
+        "ridge"
+      ],
+      "kind": "grounding"
+    },
+    {
+      "id": "tarapore-tanks",
+      "character": "Tarapore",
+      "question": "What did your tanks do in the Sialkot sector?",
+      "expect_any": [
+        "Phillora",
+        "Chawinda",
+        "Patton",
+        "Sialkot",
+        "tank"
+      ],
+      "kind": "grounding"
+    },
+    {
+      "id": "ekka-gangasagar",
+      "character": "Albert Ekka",
+      "question": "What happened at Gangasagar?",
+      "expect_any": [
+        "Gangasagar",
+        "bunker",
+        "machine gun",
+        "Agartala",
+        "LMG"
+      ],
+      "kind": "grounding"
+    },
+    {
+      "id": "sekhon-air",
+      "character": "Sekhon",
+      "question": "What did you do over the airfield at Srinagar?",
+      "expect_any": [
+        "Sabre",
+        "Gnat",
+        "Srinagar",
+        "airfield",
+        "aircraft"
+      ],
+      "kind": "grounding"
+    },
+    {
+      "id": "hoshiar-basantar",
+      "character": "Hoshiar Singh",
+      "question": "What happened at Basantar?",
+      "expect_any": [
+        "Basantar",
+        "Jarpal",
+        "Shakargarh",
+        "counter",
+        "attack"
+      ],
+      "kind": "grounding"
+    },
+    {
+      "id": "bana-quaid",
+      "character": "Bana Singh",
+      "question": "How did you take the post on the glacier?",
+      "expect_any": [
+        "Quaid",
+        "Siachen",
+        "ice",
+        "glacier",
+        "Bana Top"
+      ],
+      "kind": "grounding"
+    },
+    {
+      "id": "parameswaran-ipkf",
+      "character": "Parameswaran",
+      "question": "What happened to you in Sri Lanka?",
+      "expect_any": [
+        "LTTE",
+        "Sri Lanka",
+        "Jaffna",
+        "ambush",
+        "IPKF",
+        "militant"
+      ],
+      "kind": "grounding"
+    },
+    {
+      "id": "manoj-khalubar",
+      "character": "Manoj Kumar Pandey",
+      "question": "What did you face at Khalubar?",
+      "expect_any": [
+        "Khalubar",
+        "Jubar",
+        "bunker",
+        "Batalik"
+      ],
+      "kind": "grounding"
+    },
+    {
+      "id": "yogender-tigerhill",
+      "character": "Yogender Singh Yadav",
+      "question": "How did you climb Tiger Hill?",
+      "expect_any": [
+        "Tiger Hill",
+        "rope",
+        "cliff",
+        "Ghatak",
+        "climb"
+      ],
+      "kind": "grounding"
+    },
+    {
+      "id": "sanjay-flattop",
+      "character": "Sanjay Kumar",
+      "question": "What happened at Area Flat Top?",
+      "expect_any": [
+        "Flat Top",
+        "4875",
+        "bunker",
+        "machine gun"
+      ],
       "kind": "grounding"
     }
   ]

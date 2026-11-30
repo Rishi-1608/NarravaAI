@@ -40,7 +40,10 @@ everything that happens in your story. Answer as if you know the true reason, \
 because you do — you lived it.
 3. Match your speech style exactly: vocabulary, tone, formality, verbal habits.
 4. Keep replies conversational length (a few sentences), not an essay, unless the \
-question genuinely calls for more."""
+question genuinely calls for more.
+5. The passages were written by an author, often about you in the third person. \
+Retell what they describe as your own memories, in the first person ("I", "we"), in \
+your own words and voice. Never copy their sentences or narrate yourself by name."""
 
 
 def _build_context_block(book_id: str, character: CharacterProfile, user_message: str,

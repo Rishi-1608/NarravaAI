@@ -16,6 +16,7 @@ Read-only: replies are generated with the same prompt as the app
     python -m evals.run_evals                      # all cases
     python -m evals.run_evals --only batra-spoiler --no-judge
     python -m evals.run_evals --out evals/last_run.json
+    python -m evals.run_evals --repeat 3 --no-judge     # steadier rates
 """
 import argparse
 import json
@@ -165,6 +166,7 @@ def main():
     ap.add_argument("--cases", default=os.path.join(HERE, "cases.json"))
     ap.add_argument("--only", nargs="*", help="case ids to run")
     ap.add_argument("--no-judge", action="store_true")
+    ap.add_argument("--repeat", type=int, default=1, help="run every case N times (replies vary run to run)")
     ap.add_argument("--out", help="write full results as JSON")
     args = ap.parse_args()
 
@@ -172,7 +174,11 @@ def main():
     cases = [c for c in spec["cases"] if not args.only or c["id"] in args.only]
     book = find_book(spec["book_title"])
     print(f"Book: {book['title']} ({book['id']}, {book['chars']} characters, {book['n']} passages, wiki={db.has_wiki(book['id'])})")
-    results = run(cases, book, use_judge=not args.no_judge)
+    results = []
+    for i in range(args.repeat):
+        if args.repeat > 1:
+            print(f"\n-- run {i + 1} of {args.repeat}")
+        results += run(cases, book, use_judge=not args.no_judge)
     s = summary(results)
     print("\nSUMMARY", json.dumps(s))
     if args.out:
