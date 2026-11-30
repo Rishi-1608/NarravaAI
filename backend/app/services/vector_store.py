@@ -22,6 +22,7 @@ Embeddings: fastembed (local ONNX MiniLM, no torch, no API calls).
 import gc
 import logging
 import os
+import re
 from functools import lru_cache
 
 # The first run downloads the ONNX embedding model (~90 MB) from Hugging Face.
@@ -147,11 +148,36 @@ def _like_patterns(names: list[str]) -> list[str]:
     return out
 
 
+_STOP = frozenset("""the a an and or of to in on at for with is are was were be been being it its this that these
+those you your yours i me my mine we our us he him his she her they them their what why how when where who whom
+which do did does done have has had not no yes can could would should will shall may might must about from as by
+into than then there here so if but just very really tell said say says also ever never more most some any all
+one two out up down over again what's don't didn't""".split())
+RRF_K = 60  # reciprocal rank fusion constant (the usual value)
+
+
+def _keywords(text: str) -> list[str]:
+    """Content words of a question, for the keyword half of hybrid search."""
+    words = re.findall(r"[a-z0-9]+", (text or "").lower())
+    return list(dict.fromkeys(w for w in words if len(w) >= 3 and w not in _STOP))[:12]
+
+
+def _fuse(*ranked: list[str]) -> list[str]:
+    """Reciprocal rank fusion: passages ranked well by either search come first."""
+    score: dict[str, float] = {}
+    for lst in ranked:
+        for rank, doc in enumerate(lst):
+            score[doc] = score.get(doc, 0.0) + 1.0 / (RRF_K + rank + 1)
+    return sorted(score, key=lambda d: -score[d])
+
+
 def _search(cursor, book_id: str, query_vec: np.ndarray, top_k: int, names: list[str] | None,
-            sections: list[int] | None = None, max_section: int | None = None) -> list[str]:
-    """Top chunks by cosine similarity; with names, only chunks mentioning one of
-    them; with sections, only chunks from those chapters; with max_section, only
-    chunks up to that chapter (spoiler limit)."""
+            sections: list[int] | None = None, max_section: int | None = None,
+            keywords: list[str] | None = None) -> list[str]:
+    """Top chunks for a question: semantic similarity fused with keyword match
+    (names, places and dates that embeddings blur). With names, only chunks
+    mentioning one of them; with sections, only chunks from those chapters;
+    with max_section, only chunks up to that chapter (spoiler limit)."""
     if db.is_postgres():
         where, params = "book_id = %s", [book_id]
         if max_section is not None:
@@ -170,7 +196,22 @@ def _search(cursor, book_id: str, query_vec: np.ndarray, top_k: int, names: list
             f"SELECT content FROM book_chunks WHERE {where} ORDER BY embedding <=> %s::vector LIMIT %s",
             (*params, vector_literal(query_vec), top_k),
         )
-        return [r["content"] for r in cursor.fetchall()]
+        semantic = [r["content"] for r in cursor.fetchall()]
+        if not keywords:
+            return semantic
+        tsquery = " | ".join(keywords)
+        try:
+            cursor.execute(
+                f"""SELECT content FROM book_chunks WHERE {where} AND tsv @@ to_tsquery('english', %s)
+                    ORDER BY ts_rank_cd(tsv, to_tsquery('english', %s)) DESC LIMIT %s""",
+                (*params, tsquery, tsquery, top_k),
+            )
+            lexical = [r["content"] for r in cursor.fetchall()]
+        except Exception as exc:  # no tsv column yet: semantic only
+            cursor.connection.rollback()
+            logger.debug("Keyword search unavailable: %s", exc)
+            return semantic
+        return _fuse(semantic, lexical)[:top_k]
 
     cursor.execute("SELECT content, section, embedding FROM book_chunks WHERE book_id = ?", (book_id,))
     rows = cursor.fetchall()
@@ -187,7 +228,17 @@ def _search(cursor, book_id: str, query_vec: np.ndarray, top_k: int, names: list
     matrix = np.stack([np.frombuffer(r["embedding"], dtype=np.float32) for r in rows])
     q = query_vec / (np.linalg.norm(query_vec) or 1.0)
     scores = matrix @ q / np.maximum(np.linalg.norm(matrix, axis=1), 1e-12)
-    return [rows[i]["content"] for i in np.argsort(-scores)[:top_k]]
+    semantic = [rows[i]["content"] for i in np.argsort(-scores)[:top_k]]
+    if not keywords:
+        return semantic
+    hits = []
+    for r in rows:
+        words = set(re.findall(r"[a-z0-9]+", r["content"].lower()))
+        n = sum(1 for k in keywords if k in words)
+        if n:
+            hits.append((n, r["content"]))
+    lexical = [c for _, c in sorted(hits, key=lambda t: -t[0])[:top_k]]
+    return _fuse(semantic, lexical)[:top_k]
 
 
 def query_for_character(
@@ -207,6 +258,7 @@ def query_for_character(
     their names -> their names anywhere -> plain similarity."""
     top_k = top_k or settings.RETRIEVAL_TOP_K
     query_vec = embed([query_text])[0]
+    keywords = _keywords(query_text)
     enough = max(2, top_k // 2)
     if max_section is not None and sections:
         sections = [s for s in sections if s <= max_section] or None
@@ -217,7 +269,7 @@ def query_for_character(
     try:
         cursor = conn.cursor()
         for i, (n, secs) in enumerate(passes):
-            found = _search(cursor, book_id, query_vec, top_k, n, secs, max_section)
+            found = _search(cursor, book_id, query_vec, top_k, n, secs, max_section, keywords)
             combined += [d for d in found if d not in combined]
             if i == 0 and len(combined) >= enough:
                 break

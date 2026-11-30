@@ -52,6 +52,14 @@ class Settings(BaseSettings):
     LLM_FAILURE_THRESHOLD: int = 3      # consecutive failures before skipping a provider
     LLM_COOLDOWN_S: int = 60            # how long to skip it
 
+    # --- Fair use of the shared free LLM quota ---
+    CHAT_PER_MINUTE: int = 8            # 1:1 messages per user per minute
+    GROUP_CHAT_PER_MINUTE: int = 4      # group turns per user per minute (each runs several replies)
+    UPLOADS_PER_DAY: int = 5            # books per user per 24 h (reading one uses much of Groq's daily quota)
+    LOGIN_FAILURES: int = 5             # failed logins per username+IP per 10 minutes
+    SPOILER_GUARD: bool = True          # check replies under a reading limit with an extra small LLM call
+    RESUME_MAX_ATTEMPTS: int = 3        # restarts a cut-off upload is resumed after
+
     # --- Error tracking (optional) ---
     SENTRY_DSN: str = ""
 

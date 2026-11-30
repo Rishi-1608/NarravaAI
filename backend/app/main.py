@@ -1,12 +1,13 @@
 import logging
 import os
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from app.core.config import settings
-from app.routers import auth, chat, characters, groups, upload
+from app.routers import auth, chat, characters, groups, share, upload
 
 logging.basicConfig(
     level=logging.INFO,
@@ -29,7 +30,16 @@ if settings.SENTRY_DSN:
     except Exception as exc:  # never let monitoring stop the app
         logger.warning("Sentry not started: %s", exc)
 
+@asynccontextmanager
+async def lifespan(_app):
+    _startup()
+    yield
+    from app.services import db
+    db.close_pool()
+
+
 app = FastAPI(
+    lifespan=lifespan,
     title="Novel Character Chat API",
     description=(
         "Upload a novel PDF, get back its characters, and chat with any of "
@@ -53,6 +63,7 @@ app.include_router(upload.router)
 app.include_router(characters.router)
 app.include_router(chat.router)
 app.include_router(groups.router)
+app.include_router(share.router)
 
 
 # Ensure CORS headers are present on ALL error responses (401, 500, etc.)
@@ -104,10 +115,12 @@ if os.getenv("DEBUG_MEMORY", "").lower() in ("1", "true", "yes"):  # off unless 
         }
 
 
-@app.on_event("startup")
-async def _log_startup_memory():
-    from app.services import db
+def _startup():
+    from app.services import db, ingest
     db.init_db()
+    resumed = ingest.resume_interrupted()
+    if resumed:
+        logger.info("Resuming %d upload(s) cut off by the last restart", resumed)
     if settings.WARM_EMBEDDER_ON_STARTUP:
         import threading
         from app.services import vector_store

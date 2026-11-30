@@ -23,28 +23,47 @@ def test_characters_lists_readable_chapters(client, user, book):
     assert [c["idx"] for c in r.json()["chapters"]] == [1, 2]
 
 
+def _events(r):
+    return [json.loads(line[5:]) for line in r.text.splitlines() if line.startswith("data:")]
+
+
 def test_stream_chat_sends_pieces_and_saves_the_exchange(client, user, book, monkeypatch):
     from app.services import persona_chat
 
-    seen = {}
-
     def fake_stream(system_prompt, user_prompt, **kw):
-        seen["system"] = system_prompt
         yield "I held "
         yield "the bridge."
 
     monkeypatch.setattr(persona_chat, "chat_stream", fake_stream)
-    r = client.post(f"/chat/{book}/asha/stream", headers=_auth(user),
-                    json={"message": "What did you do?", "until_chapter": 1})
+    r = client.post(f"/chat/{book}/asha/stream", headers=_auth(user), json={"message": "What did you do?"})
     assert r.status_code == 200
-    events = [json.loads(line[5:]) for line in r.text.splitlines() if line.startswith("data:")]
-    assert "".join(e.get("delta", "") for e in events) == "I held the bridge."
+    events = _events(r)
+    assert [e.get("delta") for e in events[:-1]] == ["I held ", "the bridge."]
     assert events[-1] == {"done": True}
-    assert "SPOILER LIMIT" in seen["system"] and "Asha at the River" in seen["system"]
-    assert "snow" not in seen["system"].lower()          # chapter 2 passages stay out
-
     history = client.get(f"/chat/{book}/asha/history", headers=_auth(user)).json()
     assert [h["content"] for h in history][-2:] == ["What did you do?", "I held the bridge."]
+
+
+def test_reading_limit_cuts_context_and_guards_spoilers(client, user, book, monkeypatch):
+    from app.services import persona_chat
+
+    calls = []
+
+    def fake_completion(system_prompt, user_prompt, json_mode=False, **kw):
+        calls.append(system_prompt)
+        if json_mode:  # the spoiler check: flag the first draft only
+            return '{"reveals": true, "what": "I fall at the ridge"}' if len(calls) == 2 else '{"reveals": false}'
+        return "I fall at the ridge." if len(calls) == 1 else "I held the bridge, and I'll hold it again."
+
+    monkeypatch.setattr(persona_chat, "chat_completion", fake_completion)
+    r = client.post(f"/chat/{book}/asha/stream", headers=_auth(user),
+                    json={"message": "How does it end?", "until_chapter": 1})
+    events = _events(r)
+    assert "".join(e.get("delta", "") for e in events) == "I held the bridge, and I'll hold it again."
+    first = calls[0]
+    assert "SPOILER LIMIT" in first and "Asha at the River" in first
+    assert "snow" not in first.lower()                    # chapter 2 passages stay out
+    assert "I fall at the ridge" in calls[2]              # the retry is told what not to say
 
 
 def test_stream_chat_reports_llm_failure(client, user, book, monkeypatch):

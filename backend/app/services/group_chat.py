@@ -145,120 +145,37 @@ def _decide_speakers(
     return speakers[:MAX_SPEAKERS_PER_TURN]
 
 
-def generate_group_reply(
-    book_id: str,
+def _group_turn(
     group_id: str,
     characters: list[CharacterProfile],
     user_message: str,
     user_id: int,
+    book_id: str | None,
+    scenario: str | None = None,
     until: int | None = None,
 ) -> list[dict]:
-    """Returns a list of {character_id, character_name, reply, used_context_chunks},
-    one entry per character who chose to speak this turn (may be empty in theory,
-    though _decide_speakers always guarantees at least one)."""
+    """One user message in a group: pick who answers, then each speaker replies
+    in turn, seeing what the earlier ones said. book_id is None for cross-book
+    scenes (each member is then searched in their own book, with no spoiler limit).
+    Returns [{character_id, character_name, reply, used_context_chunks}]."""
     by_id = {c.id: c for c in characters}
-
-    history = store.get_group_history(group_id, user_id=user_id, limit=30)
-    speaker_ids = _decide_speakers(characters, history, user_message)
-
-    store.append_group_message(group_id, role="user", content=user_message)
-
-    turn_transcript: list[str] = []
-    results: list[dict] = []
-
-    for cid in speaker_ids:
-        character = by_id.get(cid)
-        if not character:
-            continue
-
-        chunks = vector_store.query_for_character(
-            book_id=book_id,
-            names=[character.name, *character.aliases],
-            sections=character.chapters or None,
-            query_text=user_message,
-            top_k=settings.RETRIEVAL_TOP_K,
-            max_section=until,
-        )
-        context = (
-            "\n\n---\n\n".join(chunks)
-            if chunks
-            else "(no directly relevant passage found — rely on the character profile)"
-        )
-
-        turn_so_far = ""
-        if turn_transcript:
-            turn_so_far = (
-                "ALREADY SAID IN THIS EXACT TURN (react to these if it makes sense to):\n"
-                + "\n".join(turn_transcript)
-            )
-
-        system_prompt = GROUP_PERSONA_SYSTEM_TEMPLATE.format(
-            name=character.name,
-            profile_block=persona_chat.profile_block(
-                character.book_id or book_id, character, until=until, max_chars=GROUP_PROFILE_CHARS
-            ),
-            spoiler_block=persona_chat.spoiler_block(book_id, until) if until is not None else "",
-            other_members=_format_members(characters, exclude_id=character.id),
-            context=context,
-            history=_format_history(history),
-            turn_so_far=turn_so_far,
-            scenario_block="",
-        )
-
-        reply = chat_completion(
-            system_prompt=system_prompt,
-            user_prompt=f"User says: {user_message}",
-            temperature=0.85,
-            max_tokens=300,
-            task="group_chat",
-        )
-
-        turn_transcript.append(f"{character.name}: {reply}")
-        store.append_group_message(
-            group_id,
-            role="character",
-            content=reply,
-            character_id=character.id,
-            character_name=character.name,
-        )
-
-        results.append(
-            {
-                "character_id": character.id,
-                "character_name": character.name,
-                "reply": reply,
-                "used_context_chunks": len(chunks),
-            }
-        )
-
-    return results
-
-
-def generate_group_reply_v2(
-    group_id: str,
-    characters: list[CharacterProfile],
-    user_message: str,
-    user_id: int,
-    scenario: str | None = None,
-) -> list[dict]:
-    by_id = {c.id: c for c in characters}
-    book_id, until = "", None  # cross-book scene: no single book, so no spoiler limit
+    if book_id is None:
+        until = None
 
     history = store.get_group_history(group_id, user_id=user_id, limit=30, scenario=scenario)
     speaker_ids = _decide_speakers(characters, history, user_message)
-
     store.append_group_message(group_id, role="user", content=user_message, scenario=scenario)
 
     turn_transcript: list[str] = []
     results: list[dict] = []
-
     for cid in speaker_ids:
         character = by_id.get(cid)
         if not character:
             continue
+        member_book = book_id or character.book_id or ""
 
         chunks = vector_store.query_for_character(
-            book_id=character.book_id or "",
+            book_id=member_book,
             names=[character.name, *character.aliases],
             sections=character.chapters or None,
             query_text=user_message,
@@ -270,7 +187,6 @@ def generate_group_reply_v2(
             if chunks
             else "(no directly relevant passage found — rely on the character profile)"
         )
-
         turn_so_far = ""
         if turn_transcript:
             turn_so_far = (
@@ -278,29 +194,16 @@ def generate_group_reply_v2(
                 + "\n".join(turn_transcript)
             )
 
-        scenario_block = ""
-        if scenario:
-            scenario_block = (
-                f"HYPOTHETICAL 'WHAT IF' SCENARIO ACTIVATED:\n"
-                f"Scenario: \"{scenario}\"\n"
-                f"Adopt this hypothetical scenario as truth. Adjust your feelings, knowledge, relationships, "
-                f"and actions accordingly. Maintain your core personality, voice, and speech style, but reason "
-                f"as if this scenario actually occurred."
-            )
-
         system_prompt = GROUP_PERSONA_SYSTEM_TEMPLATE.format(
             name=character.name,
-            profile_block=persona_chat.profile_block(
-                character.book_id or book_id, character, until=until, max_chars=GROUP_PROFILE_CHARS
-            ),
-            spoiler_block=persona_chat.spoiler_block(book_id, until) if until is not None else "",
+            profile_block=persona_chat.profile_block(member_book, character, until=until, max_chars=GROUP_PROFILE_CHARS),
+            spoiler_block=persona_chat.spoiler_block(member_book, until) if until is not None else "",
             other_members=_format_members(characters, exclude_id=character.id),
             context=context,
             history=_format_history(history),
             turn_so_far=turn_so_far,
-            scenario_block=scenario_block,
+            scenario_block=persona_chat.scenario_text(scenario),
         )
-
         reply = chat_completion(
             system_prompt=system_prompt,
             user_prompt=f"User says: {user_message}",
@@ -318,14 +221,22 @@ def generate_group_reply_v2(
             character_name=character.name,
             scenario=scenario,
         )
-
-        results.append(
-            {
-                "character_id": character.id,
-                "character_name": character.name,
-                "reply": reply,
-                "used_context_chunks": len(chunks),
-            }
-        )
-
+        results.append({
+            "character_id": character.id,
+            "character_name": character.name,
+            "reply": reply,
+            "used_context_chunks": len(chunks),
+        })
     return results
+
+
+def generate_group_reply(book_id: str, group_id: str, characters: list[CharacterProfile],
+                         user_message: str, user_id: int, until: int | None = None) -> list[dict]:
+    """A group inside one book."""
+    return _group_turn(group_id, characters, user_message, user_id, book_id=book_id, until=until)
+
+
+def generate_group_reply_v2(group_id: str, characters: list[CharacterProfile], user_message: str,
+                            user_id: int, scenario: str | None = None) -> list[dict]:
+    """A cross-book scene (members from different books), optionally in a what-if."""
+    return _group_turn(group_id, characters, user_message, user_id, book_id=None, scenario=scenario)

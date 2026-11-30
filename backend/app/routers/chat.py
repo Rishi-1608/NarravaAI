@@ -5,6 +5,8 @@ from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import StreamingResponse
 
 from app.models.schemas import ChatRequest, ChatResponse
+from app.core.config import settings
+from app.routers._limits import enforce
 from app.routers.auth import get_current_user
 from app.services import persona_chat, store
 from app.services.llm_client import LLMError
@@ -31,6 +33,7 @@ def chat_with_character(
 
     if not body.message.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty.")
+    enforce(f"chat:{current_user['id']}", settings.CHAT_PER_MINUTE, 60, "messages")
 
     try:
         reply, num_chunks = persona_chat.generate_reply(
@@ -68,6 +71,7 @@ def stream_chat_with_character(
         raise HTTPException(status_code=404, detail="Character not found in this book.")
     if not body.message.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty.")
+    enforce(f"chat:{current_user['id']}", settings.CHAT_PER_MINUTE, 60, "messages")
 
     def events():
         try:

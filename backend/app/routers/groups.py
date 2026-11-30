@@ -12,6 +12,8 @@ from app.models.schemas import (
     GroupMembersUpdateRequest,
     CrossBookCharacterDescriptor,
 )
+from app.core.config import settings
+from app.routers._limits import enforce
 from app.routers.auth import get_current_user
 from app.services import group_chat, store
 from app.services.llm_client import LLMError
@@ -150,6 +152,7 @@ def chat_with_universal_group(
 
     if not body.message.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty.")
+    enforce(f"group:{current_user['id']}", settings.GROUP_CHAT_PER_MINUTE, 60, "group messages")
 
     characters = []
     for member in group.get("characters", []):
@@ -292,6 +295,7 @@ def chat_with_group(
 
     if not body.message.strip():
         raise HTTPException(status_code=400, detail="Message cannot be empty.")
+    enforce(f"group:{current_user['id']}", settings.GROUP_CHAT_PER_MINUTE, 60, "group messages")
 
     characters = [
         book["characters"][cid]

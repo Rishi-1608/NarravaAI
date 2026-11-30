@@ -25,7 +25,7 @@ import threading
 import time
 
 from app.models.schemas import BookUploadResponse, CharacterProfile
-from app.services import book_reader, chapters, db, jobs, okf, pdf_parser, store, vector_store
+from app.services import book_reader, chapters, db, epub_parser, jobs, okf, pdf_parser, store, vector_store
 from app.services.book_reader import keys_match, merge_findings
 from app.services.llm_client import LLMError
 from app.services.memory_guard import log_memory
@@ -81,6 +81,12 @@ class CastPublisher:
     def count(self) -> int:
         return len(self._written)
 
+    def seed(self, existing: list[CharacterProfile]) -> None:
+        """Resuming a book: keep the ids its characters (and their chats) already have."""
+        for c in existing:
+            self._keys[c.id] = book_reader._merge_keys(c.name, list(c.aliases or []))
+            self._written[c.id] = c.model_dump_json()
+
     def from_findings(self, findings: list, final: bool = False) -> None:
         if not final and self._written and time.monotonic() - self._last_at < PUBLISH_EVERY_S:
             return
@@ -131,26 +137,28 @@ class CastPublisher:
             self.on_count(self.count)
 
 
-def run(job_id: str, file_bytes: bytes, filename: str, user_id: int) -> None:
+def run(job_id: str, file_bytes: bytes, filename: str, user_id: int, resume_book_id: str | None = None) -> None:
+    """Read one uploaded book (PDF or EPUB). resume_book_id: carry on with a
+    book whose reading was cut off by a restart, keeping its characters' ids."""
     # --- 1. Reading -------------------------------------------------------
-    jobs.update(job_id, stage="reading", progress=0.0, message="Opening the PDF…")
+    is_epub = epub_parser.looks_like_epub(file_bytes)
+    parser = epub_parser if is_epub else pdf_parser
+    kind = "EPUB" if is_epub else "PDF"
+    jobs.update(job_id, stage="reading", progress=0.0, message=f"Opening the {kind}…")
 
     def on_page(done: int, total: int) -> None:
         if done == total or done % 5 == 0:
             jobs.update(job_id, progress=done / total, message=f"Page {done} of {total}")
 
     try:
-        pages = pdf_parser.read_pages(file_bytes, on_page=on_page)
-        outline = pdf_parser.read_outline(file_bytes)
-        meta = pdf_parser.read_metadata(file_bytes)
-    except ValueError as e:  # e.g. scanned/image-only PDF
+        pages = parser.read_pages(file_bytes, on_page=on_page)
+        outline = parser.read_outline(file_bytes)
+        meta = parser.read_metadata(file_bytes)
+    except ValueError as e:  # e.g. scanned/image-only PDF, damaged EPUB
         return _fail(job_id, str(e))
     except Exception:
-        logger.exception("Job %s: PDF parsing failed", job_id)
-        return _fail(job_id, "This PDF couldn't be read. Check that it opens normally and has selectable text.")
-    finally:
-        del file_bytes
-        gc.collect()
+        logger.exception("Job %s: %s parsing failed", job_id, kind)
+        return _fail(job_id, f"This {kind} couldn't be read. Check that it opens normally and has selectable text.")
 
     sections, method = chapters.detect_sections(pages, outline)
     del pages
@@ -160,7 +168,7 @@ def run(job_id: str, file_bytes: bytes, filename: str, user_id: int) -> None:
     log_memory("ingest:after_read")
     logger.info("Job %s: %d sections (%d readable) via %s", job_id, len(sections), len(readable), method)
     if not readable:
-        return _fail(job_id, "No readable chapters were found in this PDF.")
+        return _fail(job_id, f"No readable chapters were found in this {kind}.")
 
     chunks: list[str] = []
     chunk_sections: list[int] = []
@@ -171,10 +179,25 @@ def run(job_id: str, file_bytes: bytes, filename: str, user_id: int) -> None:
     num_chunks = len(chunks)
 
     # The book exists from here on, hidden from the shelf until its first character.
-    book_id = store.create_book(title=title, characters=[], num_chunks=num_chunks, user_id=user_id, status="reading")
+    if resume_book_id:
+        book_id = resume_book_id
+        db.set_book_status(book_id, "reading")
+    else:
+        book_id = store.create_book(title=title, characters=[], num_chunks=num_chunks, user_id=user_id, status="reading")
+        # Keep the file until the reading is done, so a restart can resume it.
+        try:
+            db.save_pending_upload(book_id, user_id, filename or f"book.{kind.lower()}", file_bytes)
+        except Exception:
+            logger.exception("Job %s: couldn't keep the file for resuming", job_id)
+    del file_bytes
+    gc.collect()
     jobs.update(job_id, book_id=book_id)
 
     def rollback(reason: str) -> None:
+        if resume_book_id:
+            # The book was on the shelf (with chats) before this attempt: keep it.
+            logger.warning("Job %s: resumed reading of book %s stopped (%s)", job_id, book_id, reason)
+            return
         logger.warning("Job %s: rolling back book %s (%s)", job_id, book_id, reason)
         try:
             store.delete_book(book_id, user_id=user_id)
@@ -222,6 +245,8 @@ def run(job_id: str, file_bytes: bytes, filename: str, user_id: int) -> None:
     )
 
     publisher = CastPublisher(book_id, meta.get("author") or "", on_count=lambda n: jobs.update(job_id, characters_found=n))
+    if resume_book_id:
+        publisher.seed(db.get_characters(book_id, user_id=user_id))
 
     def on_window(done: int, total: int, label: str) -> None:
         found = f" · {publisher.count} characters so far" if publisher.count else ""
@@ -281,6 +306,10 @@ def run(job_id: str, file_bytes: bytes, filename: str, user_id: int) -> None:
     except Exception:  # chat falls back to the short profiles
         logger.exception("Job %s: building the wiki failed", job_id)
     db.set_book_status(book_id, "ready")
+    try:
+        db.delete_pending_upload(book_id)
+    except Exception:
+        logger.exception("Job %s: couldn't drop the kept file", job_id)
 
     characters = db.get_characters(book_id, user_id=user_id)
     del chunks, sections, findings
@@ -291,3 +320,25 @@ def run(job_id: str, file_bytes: bytes, filename: str, user_id: int) -> None:
     message = "Ready" if not read_error else f"Some parts couldn't be read · kept {len(characters)} characters"
     jobs.update(job_id, status="done", stage="done", progress=1.0, message=message,
                 characters_found=publisher.count, result=result.model_dump())
+
+
+
+def resume_interrupted() -> int:
+    """At startup: carry on reading books a restart cut off. Runs them through
+    the normal upload queue (one at a time). Returns how many were queued."""
+    from app.core.config import settings
+
+    try:
+        pending = db.claim_resumable_uploads(settings.RESUME_MAX_ATTEMPTS)
+    except Exception:
+        logger.exception("Couldn't look for interrupted uploads")
+        return 0
+    for row in pending:
+        data = db.get_pending_upload_data(row["book_id"])
+        if not data:
+            continue
+        job = jobs.create(row["user_id"], row["filename"])
+        jobs.update(job["job_id"], book_id=row["book_id"], message="Picking up where the reading stopped…")
+        jobs.submit(job["job_id"], run, data, row["filename"], row["user_id"], row["book_id"])
+        logger.info("Resuming the reading of book %s (attempt %d)", row["book_id"], row["attempts"] + 1)
+    return len(pending)

@@ -1,3 +1,4 @@
+import logging
 import sqlite3
 import json
 import os
@@ -539,6 +540,7 @@ def init_db():
     conn.commit()
     _add_late_columns(conn)
     _create_wiki_table(conn)
+    _create_extra_tables(conn)
     conn.close()
 
 
@@ -1116,3 +1118,226 @@ def has_wiki(book_id: str) -> bool:
         return cursor.fetchone() is not None
     finally:
         conn.close()
+
+
+# --- Tables added after the first release -----------------------------------
+
+def _create_extra_tables(conn) -> None:
+    """Resumable uploads, conversation memory, shared chats, and full-text
+    search over passages (Postgres)."""
+    cursor = conn.cursor()
+    pg = is_postgres()
+    key = "VARCHAR(255)" if pg else "TEXT"
+    blob = "BYTEA" if pg else "BLOB"
+    ts = "TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP" if pg else "TEXT DEFAULT CURRENT_TIMESTAMP"
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS pending_uploads (
+        book_id {key} PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+        user_id INT NOT NULL,
+        filename TEXT NOT NULL,
+        data {blob} NOT NULL,
+        attempts INT NOT NULL DEFAULT 0,
+        created_at {ts}
+    );
+    """)
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS chat_memory (
+        book_id {key} NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+        character_id {key} NOT NULL,
+        user_id INT NOT NULL,
+        scenario_key TEXT NOT NULL,
+        summary TEXT NOT NULL,
+        covered INT NOT NULL,
+        PRIMARY KEY (book_id, character_id, user_id, scenario_key)
+    );
+    """)
+    cursor.execute(f"""
+    CREATE TABLE IF NOT EXISTS shared_chats (
+        id {key} PRIMARY KEY,
+        user_id INT NOT NULL,
+        book_id {key} NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+        character_id {key} NOT NULL,
+        book_title TEXT NOT NULL,
+        character_name TEXT NOT NULL,
+        scenario TEXT,
+        messages TEXT NOT NULL,
+        created_at {ts}
+    );
+    """)
+    conn.commit()
+    if pg:
+        # Keyword half of hybrid passage search (see vector_store).
+        try:
+            cursor.execute("""ALTER TABLE book_chunks ADD COLUMN IF NOT EXISTS tsv tsvector
+                              GENERATED ALWAYS AS (to_tsvector('english', content)) STORED""")
+            cursor.execute("CREATE INDEX IF NOT EXISTS book_chunks_tsv_idx ON book_chunks USING GIN (tsv)")
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            logging.getLogger(__name__).exception("Full-text index on book_chunks not created")
+
+
+def _scenario_key(scenario: str | None) -> str:
+    return scenario or ""
+
+
+# --- Resumable uploads ---
+
+def save_pending_upload(book_id: str, user_id: int, filename: str, data: bytes) -> None:
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        blob = psycopg2.Binary(data) if is_postgres() else data
+        cursor.execute(_sql("DELETE FROM pending_uploads WHERE book_id = ?"), (book_id,))
+        cursor.execute(_sql("INSERT INTO pending_uploads (book_id, user_id, filename, data) VALUES (?, ?, ?, ?)"),
+                       (book_id, user_id, filename, blob))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def delete_pending_upload(book_id: str) -> None:
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(_sql("DELETE FROM pending_uploads WHERE book_id = ?"), (book_id,))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def claim_resumable_uploads(max_attempts: int) -> list[dict]:
+    """Books cut off mid-reading (status 'reading') whose file was kept, with
+    their attempt count bumped so a book that crashes the reader isn't retried forever."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(_sql("""
+            SELECT p.book_id, p.user_id, p.filename, p.attempts FROM pending_uploads p
+            JOIN books b ON b.id = p.book_id
+            WHERE b.status = 'reading' AND p.attempts < ?"""), (max_attempts,))
+        rows = [dict(r) for r in cursor.fetchall()]
+        for r in rows:
+            cursor.execute(_sql("UPDATE pending_uploads SET attempts = attempts + 1 WHERE book_id = ?"), (r["book_id"],))
+        conn.commit()
+        return rows
+    finally:
+        conn.close()
+
+
+def get_pending_upload_data(book_id: str) -> bytes | None:
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(_sql("SELECT data FROM pending_uploads WHERE book_id = ?"), (book_id,))
+        row = cursor.fetchone()
+        return bytes(dict(row)["data"]) if row else None
+    finally:
+        conn.close()
+
+
+def count_books_created_since(user_id: int, since: datetime) -> int:
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        value = since if is_postgres() else since.strftime("%Y-%m-%d %H:%M:%S")
+        cursor.execute(_sql("SELECT COUNT(*) AS n FROM books WHERE user_id = ? AND created_at >= ?"), (user_id, value))
+        return int(dict(cursor.fetchone())["n"])
+    finally:
+        conn.close()
+
+
+# --- Conversation memory ---
+
+def get_chat_memory(book_id: str, character_id: str, user_id: int, scenario: str | None) -> dict | None:
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(_sql("""SELECT summary, covered FROM chat_memory
+                               WHERE book_id = ? AND character_id = ? AND user_id = ? AND scenario_key = ?"""),
+                       (book_id, character_id, user_id, _scenario_key(scenario)))
+        row = cursor.fetchone()
+        return dict(row) if row else None
+    finally:
+        conn.close()
+
+
+def save_chat_memory(book_id: str, character_id: str, user_id: int, scenario: str | None, summary: str, covered: int) -> None:
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(_sql("""
+            INSERT INTO chat_memory (book_id, character_id, user_id, scenario_key, summary, covered)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT (book_id, character_id, user_id, scenario_key)
+            DO UPDATE SET summary = excluded.summary, covered = excluded.covered"""),
+            (book_id, character_id, user_id, _scenario_key(scenario), summary, covered))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+# --- Shared chats (public, read-only snapshots) ---
+
+def create_shared_chat(share_id: str, user_id: int, book_id: str, character_id: str, book_title: str,
+                       character_name: str, scenario: str | None, messages: list[dict]) -> None:
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(_sql("""INSERT INTO shared_chats
+            (id, user_id, book_id, character_id, book_title, character_name, scenario, messages)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)"""),
+            (share_id, user_id, book_id, character_id, book_title, character_name, scenario, json.dumps(messages)))
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def get_shared_chat(share_id: str) -> dict | None:
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(_sql("""SELECT id, book_title, character_name, character_id, scenario, messages, created_at
+                               FROM shared_chats WHERE id = ?"""), (share_id,))
+        row = cursor.fetchone()
+        if not row:
+            return None
+        d = dict(row)
+        d["messages"] = json.loads(d["messages"])
+        d["created_at"] = str(d["created_at"]) if d.get("created_at") else None
+        return d
+    finally:
+        conn.close()
+
+
+def delete_shared_chat(share_id: str, user_id: int) -> bool:
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        cursor.execute(_sql("DELETE FROM shared_chats WHERE id = ? AND user_id = ?"), (share_id, user_id))
+        conn.commit()
+        return cursor.rowcount > 0
+    finally:
+        conn.close()
+
+
+# --- Sessions housekeeping ---
+
+MAX_SESSIONS_PER_USER = 5
+
+
+def prune_sessions(user_id: int) -> None:
+    """Drop expired sessions, and all but the newest few of this user's."""
+    conn = get_db_connection()
+    try:
+        cursor = conn.cursor()
+        now = datetime.now(timezone.utc).isoformat()
+        cursor.execute(_sql("DELETE FROM sessions WHERE expires_at <= ?"), (now,))
+        cursor.execute(_sql("SELECT token FROM sessions WHERE user_id = ? ORDER BY expires_at DESC"), (user_id,))
+        old = [dict(r)["token"] for r in cursor.fetchall()][MAX_SESSIONS_PER_USER:]
+        for t in old:
+            cursor.execute(_sql("DELETE FROM sessions WHERE token = ?"), (t,))
+        conn.commit()
+    finally:
+        conn.close()
+

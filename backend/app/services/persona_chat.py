@@ -5,8 +5,13 @@ things the novel implies but never states outright.
 """
 from app.core.config import settings
 from app.models.schemas import CharacterProfile
-from app.services import db, okf, store, vector_store
+import json
+import logging
+
+from app.services import db, memory, okf, store, vector_store
 from app.services.llm_client import chat_completion, chat_stream
+
+logger = logging.getLogger(__name__)
 
 PERSONA_SYSTEM_TEMPLATE = """You are role-playing as {name}, a character from a novel. \
 Stay fully in character at all times. Never break the fourth wall, never mention \
@@ -18,6 +23,8 @@ observer would — you ARE this character living their story.
 {spoiler_block}
 
 {profile_block}
+
+{memory_block}
 
 RELEVANT PASSAGES FROM THE NOVEL (for grounding your answer):
 {context}
@@ -139,6 +146,7 @@ def _prepare(book_id: str, character: CharacterProfile, user_message: str, user_
     system_prompt = PERSONA_SYSTEM_TEMPLATE.format(
         name=character.name,
         profile_block=profile_block(book_id, character, until=until),
+        memory_block=memory.block(book_id, character.id, user_id, scenario),
         context=context,
         scenario_block=scenario_text(scenario),
         spoiler_block=spoiler_block(book_id, until),
@@ -155,26 +163,69 @@ def _prepare(book_id: str, character: CharacterProfile, user_message: str, user_
     return system_prompt, user_prompt, num_chunks
 
 
-def generate_reply(book_id: str, character: CharacterProfile, user_message: str, user_id: int,
-                   scenario: str | None = None, until: int | None = None) -> tuple[str, int]:
+SPOILER_CHECK = """The reader has only read up to the chapter "{chapter}". Does this reply from {name} \
+state or clearly imply anything that happens to them after that point (their death, injury, capture, \
+victory, or an honour they receive)? Hopes, fears or uncertainty about the future are fine.
+Reply with JSON only: {{"reveals": true|false, "what": "<short quote or empty>"}}"""
+
+
+def _reveals(book_id: str, character: CharacterProfile, until: int, reply: str) -> str:
+    """A quote of what the reply gives away past the reading limit, or ''."""
+    title = next((c["title"] for c in db.get_chapters(book_id) if c["idx"] == until), "?")
+    try:
+        raw = chat_completion(SPOILER_CHECK.format(chapter=title, name=character.name), f"Reply:\n{reply}",
+                              temperature=0.0, max_tokens=100, json_mode=True, task="router")
+        data = json.loads(raw)
+        return str(data.get("what") or "it") if data.get("reveals") else ""
+    except Exception as exc:  # the check is a safety net, not a gate
+        logger.warning("Spoiler check skipped: %s", exc)
+        return ""
+
+
+def _reply(book_id, character, user_message, user_id, scenario, until) -> tuple[str, int]:
     system_prompt, user_prompt, num_chunks = _prepare(book_id, character, user_message, user_id, scenario, until)
-    reply = chat_completion(
-        system_prompt=system_prompt,
-        user_prompt=user_prompt,
-        temperature=0.8,
-        max_tokens=400,
-        task="chat",
-    )
+    reply = chat_completion(system_prompt=system_prompt, user_prompt=user_prompt,
+                            temperature=0.8, max_tokens=400, task="chat")
+    if until is not None and settings.SPOILER_GUARD:
+        leak = _reveals(book_id, character, until, reply)
+        if leak:
+            logger.info("Spoiler guard: regenerating a reply that gave away %r", leak[:80])
+            reply = chat_completion(
+                system_prompt=system_prompt + (
+                    f"\n\nIMPORTANT: a draft of this answer gave away \"{leak}\", which the reader hasn't reached. "
+                    "Answer again without revealing or hinting at it."
+                ),
+                user_prompt=user_prompt, temperature=0.7, max_tokens=400, task="chat",
+            )
+    return reply, num_chunks
+
+
+def _save(book_id, character, user_message, reply, user_id, scenario) -> None:
     store.append_message(book_id, character.id, "user", user_message, user_id=user_id, scenario=scenario)
     store.append_message(book_id, character.id, "assistant", reply, user_id=user_id, scenario=scenario)
+    memory.maybe_update(book_id, character, user_id, scenario)
+
+
+def generate_reply(book_id: str, character: CharacterProfile, user_message: str, user_id: int,
+                   scenario: str | None = None, until: int | None = None) -> tuple[str, int]:
+    reply, num_chunks = _reply(book_id, character, user_message, user_id, scenario, until)
+    _save(book_id, character, user_message, reply, user_id, scenario)
     return reply, num_chunks
 
 
 def stream_reply(book_id: str, character: CharacterProfile, user_message: str, user_id: int,
                  scenario: str | None = None, until: int | None = None):
     """Like generate_reply, but yields the reply in pieces. Raises LLMError
-    before the first piece if no provider answers. The exchange is saved once
-    the reply is complete (a reply cut off mid-way is saved as far as it got)."""
+    before the first piece if no provider answered. The exchange is saved once
+    the reply is complete (a reply cut off mid-way is saved as far as it got).
+
+    With a reading limit the reply is checked for spoilers before any of it is
+    shown, so it arrives in one piece."""
+    if until is not None and settings.SPOILER_GUARD:
+        reply, _ = _reply(book_id, character, user_message, user_id, scenario, until)
+        _save(book_id, character, user_message, reply, user_id, scenario)
+        yield reply
+        return
     system_prompt, user_prompt, _ = _prepare(book_id, character, user_message, user_id, scenario, until)
     pieces: list[str] = []
     try:
@@ -184,5 +235,4 @@ def stream_reply(book_id: str, character: CharacterProfile, user_message: str, u
     finally:
         reply = "".join(pieces).strip()
         if reply:
-            store.append_message(book_id, character.id, "user", user_message, user_id=user_id, scenario=scenario)
-            store.append_message(book_id, character.id, "assistant", reply, user_id=user_id, scenario=scenario)
+            _save(book_id, character, user_message, reply, user_id, scenario)
