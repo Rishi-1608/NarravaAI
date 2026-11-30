@@ -241,13 +241,13 @@ export async function deleteBook(bookId) {
 // --- Chat Endpoints ---
 
 /** POST /chat/{book_id}/{character_id}?scenario= — body { message }. Returns ChatResponse. */
-export async function sendMessage(bookId, characterId, message, scenario = null) {
+export async function sendMessage(bookId, characterId, message, scenario = null, untilChapter = null) {
   let url = `${BASE_URL}/chat/${bookId}/${characterId}`;
   if (scenario) url += `?scenario=${encodeURIComponent(scenario)}`;
   const response = await fetch(url, {
     method: "POST",
     headers: getHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ message, until_chapter: untilChapter }),
   });
   if (!response.ok) {
     throw new ApiError(await parseErrorDetail(response), response.status);
@@ -329,11 +329,11 @@ export async function addGroupMembers(bookId, groupId, characterIds) {
 }
 
 /** POST /groups/{book_id}/{group_id}/chat — body { message }. Returns GroupChatResponse. */
-export async function sendGroupMessage(bookId, groupId, message) {
+export async function sendGroupMessage(bookId, groupId, message, untilChapter = null) {
   const response = await fetch(`${BASE_URL}/groups/${bookId}/${groupId}/chat`, {
     method: "POST",
     headers: getHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ message, until_chapter: untilChapter }),
   });
   if (!response.ok) {
     throw new ApiError(await parseErrorDetail(response), response.status);
@@ -408,3 +408,67 @@ export async function sendUniversalGroupMessage(groupId, message, scenario = nul
 
 export { BASE_URL, ApiError };
 
+/**
+ * POST /chat/{book_id}/{character_id}/stream — the reply as it is written.
+ * Calls onDelta(textSoFar) for each piece and resolves with the full reply.
+ * Throws ApiError if no AI provider answered (before any text arrived).
+ */
+export async function streamMessage(bookId, characterId, message, { scenario = null, untilChapter = null, onDelta } = {}) {
+  let url = `${BASE_URL}/chat/${bookId}/${characterId}/stream`;
+  if (scenario) url += `?scenario=${encodeURIComponent(scenario)}`;
+  const response = await fetch(url, {
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ message, until_chapter: untilChapter }),
+  });
+  if (!response.ok) {
+    throw new ApiError(await parseErrorDetail(response), response.status);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let text = "";
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let cut;
+    while ((cut = buffer.indexOf("\n\n")) >= 0) {
+      const event = buffer.slice(0, cut);
+      buffer = buffer.slice(cut + 2);
+      const data = event.split("\n").filter((l) => l.startsWith("data:")).map((l) => l.slice(5).trim()).join("");
+      if (!data) continue;
+      const msg = JSON.parse(data);
+      if (msg.error) {
+        if (text) return text; // keep what was already written
+        throw new ApiError(msg.error, 502);
+      }
+      if (msg.delta) {
+        text += msg.delta;
+        onDelta?.(text);
+      }
+    }
+  }
+  return text;
+}
+
+/** GET /books/{book_id}/wiki — the wiki's pages (no content). */
+export async function fetchWikiList(bookId) {
+  const response = await fetch(`${BASE_URL}/books/${bookId}/wiki`, { headers: getHeaders() });
+  if (!response.ok) throw new ApiError(await parseErrorDetail(response), response.status);
+  return response.json();
+}
+
+/** GET /books/{book_id}/wiki/page?path= — one page with its Markdown. */
+export async function fetchWikiPage(bookId, path) {
+  const response = await fetch(`${BASE_URL}/books/${bookId}/wiki/page?path=${encodeURIComponent(path)}`, { headers: getHeaders() });
+  if (!response.ok) throw new ApiError(await parseErrorDetail(response), response.status);
+  return response.json();
+}
+
+/** POST /books/{book_id}/wiki/rebuild — build a wiki for a book read before wikis existed. */
+export async function rebuildWiki(bookId) {
+  const response = await fetch(`${BASE_URL}/books/${bookId}/wiki/rebuild`, { method: "POST", headers: getHeaders() });
+  if (!response.ok) throw new ApiError(await parseErrorDetail(response), response.status);
+  return response.json();
+}

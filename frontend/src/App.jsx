@@ -156,7 +156,7 @@ export default function App() {
         if (cancelled) return;
         setBook((prev) =>
           prev?.book_id === bookId
-            ? { ...prev, characters: res.characters, status: res.status, progress: res.progress, message: res.message, has_wiki: res.has_wiki }
+            ? { ...prev, characters: res.characters, status: res.status, progress: res.progress, message: res.message, has_wiki: res.has_wiki, chapters: res.chapters }
             : prev
         );
         if (res.status !== "reading") loadBooksList();
@@ -279,7 +279,7 @@ export default function App() {
         status: res.status,
         progress: res.progress,
         message: res.message,
-        has_wiki: res.has_wiki,
+        has_wiki: res.has_wiki, chapters: res.chapters,
       });
     } catch (err) {
       setBook(null);
@@ -421,6 +421,7 @@ export default function App() {
               onSelectGroup={handleSelectGroup}
               onCreateGroup={handleCreateGroup}
               onChangeBook={handleChangeBook}
+              onWikiBuilt={() => setBook((prev) => (prev ? { ...prev, has_wiki: true } : prev))}
             />
           )}
 
@@ -428,6 +429,7 @@ export default function App() {
             <ChatPage
               bookId={book.book_id}
               characters={book.characters}
+              chapters={book.chapters || []}
               character={activeCharacter}
               messages={messagesByCharacter[activeCharacter.id] ?? []}
               onNewMessages={(charId, msgs) =>
@@ -442,6 +444,7 @@ export default function App() {
             <GroupChatPage
               bookId={activeGroup.book_id}
               allCharacters={activeGroup.book_id ? book?.characters || [] : allCharacters}
+              chapters={activeGroup.book_id ? book?.chapters || [] : []}
               group={activeGroup}
               onGroupUpdated={handleGroupUpdated}
               onBackToLibrary={handleBackToLibrary}

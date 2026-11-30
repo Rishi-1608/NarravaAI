@@ -5,9 +5,10 @@ import GroupCard from "./GroupCard.jsx";
 import RelationshipMap from "./RelationshipMap.jsx";
 import EmptyState from "../ui/EmptyState.jsx";
 import Button from "../ui/Button.jsx";
+import WikiDrawer from "./WikiDrawer.jsx";
 import Icon from "../ui/Icon.jsx";
 import { SkeletonCharacterCard } from "../ui/Skeleton.jsx";
-import { downloadWiki } from "../../lib/api.js";
+import { downloadWiki, rebuildWiki } from "../../lib/api.js";
 import { useToast } from "../../context/ToastContext.jsx";
 import "../upload/upload-page.css";
 import "./library-page.css";
@@ -18,12 +19,28 @@ const VIEWS = [
   { key: "map", label: "Relationships", icon: "constellation" },
 ];
 
-export default function LibraryPage({ book, groups, onSelectCharacter, onSelectGroup, onCreateGroup, onChangeBook }) {
+export default function LibraryPage({ book, groups, onSelectCharacter, onSelectGroup, onCreateGroup, onChangeBook, onWikiBuilt }) {
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState([]);
   const [viewMode, setViewMode] = useState("grid");
   const [downloading, setDownloading] = useState(false);
+  const [wikiOpen, setWikiOpen] = useState(false);
+  const [building, setBuilding] = useState(false);
   const toast = useToast();
+
+  const handleBuildWiki = async () => {
+    setBuilding(true);
+    try {
+      const pages = await rebuildWiki(book.book_id);
+      onWikiBuilt?.();
+      toast.success(`${pages.length} pages from this book's chapters and characters.`, "Wiki ready");
+      setWikiOpen(true);
+    } catch (err) {
+      toast.error(err.message || "Couldn't build the wiki.", "Wiki");
+    } finally {
+      setBuilding(false);
+    }
+  };
 
   const handleDownloadWiki = async () => {
     setDownloading(true);
@@ -100,6 +117,23 @@ export default function LibraryPage({ book, groups, onSelectCharacter, onSelectG
                 </button>
               ))}
             </div>
+          )}
+          {book.has_wiki && (
+            <Button variant="ghost" size="sm" onClick={() => setWikiOpen(true)} icon={<Icon name="scroll" size={14} />}>
+              Wiki
+            </Button>
+          )}
+          {!book.has_wiki && book.status && book.status !== "reading" && hasCharacters && (
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={handleBuildWiki}
+              disabled={building}
+              icon={<Icon name="scroll" size={14} />}
+              title="Build a wiki of this book's characters and chapters (no AI calls)"
+            >
+              {building ? "Building…" : "Build wiki"}
+            </Button>
           )}
           {book.has_wiki && book.status === "ready" && (
             <Button
@@ -244,6 +278,8 @@ export default function LibraryPage({ book, groups, onSelectCharacter, onSelectG
           )}
         </>
       )}
+
+      <WikiDrawer bookId={book.book_id} open={wikiOpen} onClose={() => setWikiOpen(false)} />
     </div>
   );
 }

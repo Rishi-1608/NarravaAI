@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { sendMessage, fetchChatHistory, ApiError } from "../../lib/api.js";
+import { streamMessage, fetchChatHistory, ApiError } from "../../lib/api.js";
+import { useReadUntil } from "../../lib/readingProgress.js";
 import { useToast } from "../../context/ToastContext.jsx";
 import { useSpeech } from "../../hooks/useSpeech.js";
 import { sealStyle, initials } from "../../lib/characters.js";
@@ -10,6 +11,7 @@ import TypingIndicator from "./TypingIndicator.jsx";
 import Composer from "./Composer.jsx";
 import DossierDrawer from "./DossierDrawer.jsx";
 import ScenarioSelector, { ScenarioBanner } from "./ScenarioSelector.jsx";
+import SpoilerSelector from "./SpoilerSelector.jsx";
 import Icon from "../ui/Icon.jsx";
 import Fab from "../ui/Fab.jsx";
 import "./chat-page.css";
@@ -20,7 +22,7 @@ const STARTERS = [
   "Tell me about the moment everything changed.",
 ];
 
-export default function ChatPage({ bookId, characters, character, messages, onNewMessages, onSelectCharacter, onBackToLibrary }) {
+export default function ChatPage({ bookId, characters, chapters = [], character, messages, onNewMessages, onSelectCharacter, onBackToLibrary }) {
   const toast = useToast();
   const speech = useSpeech();
   const [draft, setDraft] = useState("");
@@ -29,6 +31,8 @@ export default function ChatPage({ bookId, characters, character, messages, onNe
   const [dossierOpen, setDossierOpen] = useState(false);
   const [showJump, setShowJump] = useState(false);
   const [activeScenario, setActiveScenario] = useState(null);
+  const [streaming, setStreaming] = useState(null); // { id, content } while the reply is being written
+  const [readUntil, setReadUntil] = useReadUntil(bookId);
   const scrollRef = useRef(null);
 
   useEffect(() => {
@@ -57,7 +61,7 @@ export default function ChatPage({ bookId, characters, character, messages, onNe
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: "smooth" });
-  }, [messages, sending]);
+  }, [messages, sending, streaming?.content]);
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -75,16 +79,22 @@ export default function ChatPage({ bookId, characters, character, messages, onNe
     const userMsg = { role: "user", content: text, id: crypto.randomUUID() };
     onNewMessages(character.id, [...messages, userMsg]);
 
+    const replyId = crypto.randomUUID();
     try {
-      const res = await sendMessage(bookId, character.id, text, activeScenario);
-      const replyMsg = { role: "assistant", content: res.reply, chunks: res.used_context_chunks, id: crypto.randomUUID(), fresh: true };
+      const reply = await streamMessage(bookId, character.id, text, {
+        scenario: activeScenario,
+        untilChapter: readUntil,
+        onDelta: (soFar) => setStreaming({ id: replyId, content: soFar }),
+      });
+      const replyMsg = { role: "assistant", content: reply, id: replyId };
       onNewMessages(character.id, [...messages, userMsg, replyMsg]);
-      if (speech.autoSpeak) speech.speak(replyMsg.id, res.reply, character.name, character.personality_summary);
+      if (speech.autoSpeak) speech.speak(replyMsg.id, reply, character.name, character.personality_summary);
     } catch (e2) {
       const msg = e2 instanceof ApiError ? e2.message : "Your message didn't reach the server. Check the connection and send it again.";
       setError(msg);
       setDraft(text); // give the words back so nothing is lost
     } finally {
+      setStreaming(null);
       setSending(false);
     }
   };
@@ -108,6 +118,7 @@ export default function ChatPage({ bookId, characters, character, messages, onNe
             </div>
           </div>
           <div className="chat-head-actions">
+            <SpoilerSelector chapters={chapters} until={readUntil} onChange={setReadUntil} />
             <ScenarioSelector activeScenario={activeScenario} onScenarioChange={setActiveScenario} />
             {speech.isSupported && (
               <button
@@ -161,7 +172,16 @@ export default function ChatPage({ bookId, characters, character, messages, onNe
                 />
               ))}
 
-              <AnimatePresence>{sending && <TypingIndicator key="typing" name={character.name} sealKey={character.id} />}</AnimatePresence>
+              {streaming && (
+                <MessageBubble
+                  key={streaming.id}
+                  message={{ role: "assistant", content: streaming.content, id: streaming.id }}
+                  speakerName={character.name}
+                  speakerKey={character.id}
+                />
+              )}
+
+              <AnimatePresence>{sending && !streaming && <TypingIndicator key="typing" name={character.name} sealKey={character.id} />}</AnimatePresence>
             </div>
           </div>
 

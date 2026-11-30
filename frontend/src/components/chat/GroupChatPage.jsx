@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { sendGroupMessage, fetchGroup, addGroupMembers, sendUniversalGroupMessage, fetchUniversalGroup, ApiError } from "../../lib/api.js";
+import { useReadUntil } from "../../lib/readingProgress.js";
+import SpoilerSelector from "./SpoilerSelector.jsx";
 import { useToast } from "../../context/ToastContext.jsx";
 import { initials, sealStyle, prefersReducedMotion } from "../../lib/characters.js";
 import MessageBubble from "./MessageBubble.jsx";
@@ -15,7 +17,8 @@ import "./group-chat.css";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export default function GroupChatPage({ bookId, allCharacters, group, onGroupUpdated, onBackToLibrary }) {
+export default function GroupChatPage({ bookId, allCharacters, chapters = [], group, onGroupUpdated, onBackToLibrary }) {
+  const [readUntil, setReadUntil] = useReadUntil(bookId);
   const toast = useToast();
   const [characterIds, setCharacterIds] = useState(group.character_ids || []);
   const [messages, setMessages] = useState([]);
@@ -93,7 +96,7 @@ export default function GroupChatPage({ bookId, allCharacters, group, onGroupUpd
     setSending(true);
     setMessages((prev) => [...prev, { id: crypto.randomUUID(), role: "user", content: text }]);
     try {
-      const res = bookId ? await sendGroupMessage(bookId, group.group_id, text) : await sendUniversalGroupMessage(group.group_id, text, activeScenario);
+      const res = bookId ? await sendGroupMessage(bookId, group.group_id, text, readUntil) : await sendUniversalGroupMessage(group.group_id, text, activeScenario);
       setSending(false);
       await revealTurns(res.messages);
     } catch (e2) {
@@ -142,6 +145,7 @@ export default function GroupChatPage({ bookId, allCharacters, group, onGroupUpd
           </div>
           <div className="chat-head-actions">
             {!bookId && <ScenarioSelector activeScenario={activeScenario} onScenarioChange={setActiveScenario} />}
+            {bookId && <SpoilerSelector chapters={chapters} until={readUntil} onChange={setReadUntil} />}
             {bookId && (
               <button className="tool-btn" onClick={() => setPickerOpen(true)}>
                 <Icon name="plus" size={15} />

@@ -104,3 +104,7 @@
 @media (max-width: 640px) {
   .scenario-banner-inner button { display: none; }
 }
+
+/* Spoiler selector extras (shares the what-if popover styles). */
+.spoiler-num { flex-shrink: 0; min-width: 1.6em; color: var(--ink-300); padding-top: 2px; }
+.spoiler-part { display: block; margin-top: 2px; font-size: 11px; color: var(--ink-300); }
