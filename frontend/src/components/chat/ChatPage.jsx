@@ -128,7 +128,7 @@ export default function ChatPage({ bookId, characters, chapters = [], character,
                 title={speech.autoSpeak ? "Replies are read aloud" : "Read replies aloud"}
               >
                 <Icon name={speech.autoSpeak ? "speaker" : "speakerOff"} size={15} />
-                <span>Voice</span>
+                <span>{speech.loading && speech.progress < 100 ? `Voice ${speech.progress}%` : "Voice"}</span>
               </button>
             )}
             <button className={`tool-btn ${dossierOpen ? "is-on" : ""}`} onClick={() => setDossierOpen((v) => !v)} aria-expanded={dossierOpen}>
@@ -167,7 +167,7 @@ export default function ChatPage({ bookId, characters, chapters = [], character,
                   speakerName={character.name}
                   speakerKey={character.id}
                   isSupported={speech.isSupported}
-                  isSpeaking={speech.speakingId === m.id && speech.isPlaying}
+                  isSpeaking={speech.speakingId === m.id && (speech.isPlaying || speech.loading)}
                   onSpeak={() => speech.speak(m.id, m.content, character.name, character.personality_summary)}
                 />
               ))}
