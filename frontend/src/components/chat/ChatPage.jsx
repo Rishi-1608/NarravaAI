@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { streamMessage, fetchChatHistory, ApiError } from "../../lib/api.js";
+import { streamMessage, fetchChatHistory, createShare, shareUrl, ApiError } from "../../lib/api.js";
 import { useReadUntil } from "../../lib/readingProgress.js";
 import { useToast } from "../../context/ToastContext.jsx";
 import { useSpeech } from "../../hooks/useSpeech.js";
@@ -99,6 +99,25 @@ export default function ChatPage({ bookId, characters, chapters = [], character,
     }
   };
 
+  const [sharing, setSharing] = useState(false);
+  const handleShare = async () => {
+    setSharing(true);
+    try {
+      const { id } = await createShare(bookId, character.id, activeScenario);
+      const url = shareUrl(id);
+      try {
+        await navigator.clipboard.writeText(url);
+        toast.success("Anyone with the link can read this conversation.", "Link copied");
+      } catch {
+        window.prompt("Copy this link to share the conversation:", url);
+      }
+    } catch (e) {
+      toast.error(e.message || "Couldn't share this conversation.", "Share");
+    } finally {
+      setSharing(false);
+    }
+  };
+
   const handleSend = (e) => {
     e.preventDefault();
     send(draft.trim());
@@ -129,6 +148,12 @@ export default function ChatPage({ bookId, characters, chapters = [], character,
               >
                 <Icon name={speech.autoSpeak ? "speaker" : "speakerOff"} size={15} />
                 <span>{speech.loading && speech.progress < 100 ? `Voice ${speech.progress}%` : "Voice"}</span>
+              </button>
+            )}
+            {messages.length > 0 && (
+              <button className="tool-btn" onClick={handleShare} disabled={sharing} title="Copy a public, read-only link to this conversation">
+                <Icon name="upload" size={15} />
+                <span>{sharing ? "Sharing…" : "Share"}</span>
               </button>
             )}
             <button className={`tool-btn ${dossierOpen ? "is-on" : ""}`} onClick={() => setDossierOpen((v) => !v)} aria-expanded={dossierOpen}>

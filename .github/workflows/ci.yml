@@ -38,4 +38,5 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       # Same install Vercel does, so a dependency that can't install on Linux fails here first.
       - run: npm ci
+      - run: npm test
       - run: npm run build

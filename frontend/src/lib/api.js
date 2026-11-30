@@ -472,3 +472,25 @@ export async function rebuildWiki(bookId) {
   if (!response.ok) throw new ApiError(await parseErrorDetail(response), response.status);
   return response.json();
 }
+
+/** POST /share — a public, read-only snapshot of a 1:1 chat. Returns { id }. */
+export async function createShare(bookId, characterId, scenario = null) {
+  const response = await fetch(`${BASE_URL}/share`, {
+    method: "POST",
+    headers: getHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({ book_id: bookId, character_id: characterId, scenario }),
+  });
+  if (!response.ok) throw new ApiError(await parseErrorDetail(response), response.status);
+  return response.json();
+}
+
+/** GET /share/{id} — no login needed. */
+export async function fetchShare(shareId) {
+  const response = await fetch(`${BASE_URL}/share/${encodeURIComponent(shareId)}`);
+  if (!response.ok) throw new ApiError(await parseErrorDetail(response), response.status);
+  return response.json();
+}
+
+export function shareUrl(shareId) {
+  return `${window.location.origin}${window.location.pathname}?share=${encodeURIComponent(shareId)}`;
+}

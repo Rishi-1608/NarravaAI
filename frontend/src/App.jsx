@@ -27,6 +27,7 @@ import LibraryPage from "./components/library/LibraryPage.jsx";
 import ChatPage from "./components/chat/ChatPage.jsx";
 import GroupChatPage from "./components/chat/GroupChatPage.jsx";
 import AuthPage from "./components/auth/AuthPage.jsx";
+import SharedChatPage from "./components/share/SharedChatPage.jsx";
 
 export default function App() {
   const toast = useToast();
@@ -374,6 +375,9 @@ export default function App() {
     return list;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [book, theme, groups]);
+
+  const shareId = new URLSearchParams(window.location.search).get("share");
+  if (shareId) return <SharedChatPage shareId={shareId} />;
 
   if (!user) {
     return (

@@ -36,6 +36,7 @@ export function voiceFor(characterName = "", summary = "") {
   return pool[hashOf(characterName) % pool.length];
 }
 
+const DEVANAGARI = /[\u0900-\u097F]/;
 const clean = (text) => text.replace(/[*_~`#>]/g, "").replace(/\s+/g, " ").trim();
 
 export function useSpeech() {
@@ -92,8 +93,10 @@ export function useSpeech() {
     (id, text, name) => {
       if (!browserTTS) return finish();
       const u = new SpeechSynthesisUtterance(text);
-      const english = window.speechSynthesis.getVoices().filter((v) => v.lang.startsWith("en"));
-      if (english.length) u.voice = english[hashOf(name) % english.length];
+      const lang = DEVANAGARI.test(text) ? "hi" : "en";
+      const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith(lang));
+      if (voices.length) u.voice = voices[hashOf(name) % voices.length];
+      u.lang = lang === "hi" ? "hi-IN" : u.voice?.lang || "en-US";
       u.onstart = () => {
         setIsPlaying(true);
         setSpeakingId(id);
@@ -159,7 +162,8 @@ export function useSpeech() {
       speakingRef.current = messageId;
       setSpeakingId(messageId);
 
-      if (kokoroFailed.current) return speakWithBrowser(messageId, body, characterName);
+      // Kokoro only speaks English; Hindi in Devanagari goes to the browser's Hindi voice.
+      if (kokoroFailed.current || DEVANAGARI.test(body)) return speakWithBrowser(messageId, body, characterName);
 
       if (!audioRef.current) {
         const Ctx = window.AudioContext || window.webkitAudioContext;

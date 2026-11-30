@@ -112,12 +112,14 @@ export default function UploadPage({ onUploaded, onBookAvailable, onResume, onDe
   const handleFile = useCallback(
     async (file) => {
       if (!file) return;
-      if (file.type !== "application/pdf") {
-        setError("That file isn't a PDF. Export the novel as a PDF and try again.");
+      const isPdf = file.type === "application/pdf" || /\.pdf$/i.test(file.name);
+      const isEpub = file.type === "application/epub+zip" || /\.epub$/i.test(file.name);
+      if (!isPdf && !isEpub) {
+        setError("That file isn't a PDF or EPUB. Export the novel as one and try again.");
         return;
       }
       if (file.size > MAX_MB * 1024 * 1024) {
-        setError(`That PDF is over ${MAX_MB} MB. Try a smaller file or a single volume.`);
+        setError(`That file is over ${MAX_MB} MB. Try a smaller file or a single volume.`);
         return;
       }
 
