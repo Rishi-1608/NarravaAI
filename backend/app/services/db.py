@@ -18,15 +18,108 @@ def is_postgres() -> bool:
     return bool(url and (url.startswith("postgresql://") or url.startswith("postgres://")))
 
 
+# --- Postgres connection pool -------------------------------------------------
+# Opening a connection to Neon (TCP + TLS + auth) costs 100-300 ms, and a chat
+# turn used to open three or four. Connections are now reused: get_db_connection()
+# hands out a pooled connection whose close() returns it to the pool, so callers
+# keep their usual open / try / finally close pattern.
+import threading as _threading
+import time as _time
+
+_POOL_MAX_IDLE = 4          # idle connections kept open (Render free tier: keep it small)
+_POOL_CHECK_AFTER_S = 30.0  # ping a connection idle this long before reusing it (Neon drops idle ones)
+_pool: list = []            # [(raw_conn, last_used_monotonic)]
+_pool_lock = _threading.Lock()
+
+
+class _PooledConnection:
+    """Proxy for a psycopg2 connection; close() gives it back to the pool."""
+
+    def __init__(self, raw):
+        self._raw = raw
+        self._released = False
+
+    def __getattr__(self, name):
+        return getattr(self._raw, name)
+
+    def close(self):
+        if self._released:
+            return
+        self._released = True
+        raw = self._raw
+        try:
+            if raw.closed:
+                return
+            # Never hand out a connection mid-transaction or in an error state.
+            raw.rollback()
+        except Exception:
+            _discard(raw)
+            return
+        with _pool_lock:
+            if len(_pool) < _POOL_MAX_IDLE:
+                _pool.append((raw, _time.monotonic()))
+                return
+        _discard(raw)
+
+    def __del__(self):  # a caller forgot close(): don't leak the connection
+        try:
+            self.close()
+        except Exception:
+            pass
+
+
+def _discard(raw) -> None:
+    try:
+        raw.close()
+    except Exception:
+        pass
+
+
+def _new_pg_connection():
+    url = settings.DATABASE_URL.replace("postgres://", "postgresql://")
+    conn = psycopg2.connect(url, cursor_factory=psycopg2.extras.RealDictCursor)
+    conn.autocommit = False
+    return conn
+
+
+def _alive(raw) -> bool:
+    try:
+        with raw.cursor() as cur:
+            cur.execute("SELECT 1")
+        raw.rollback()
+        return True
+    except Exception:
+        return False
+
+
+def _checkout_pg():
+    while True:
+        with _pool_lock:
+            if not _pool:
+                break
+            raw, last_used = _pool.pop()
+        if raw.closed:
+            continue
+        if _time.monotonic() - last_used > _POOL_CHECK_AFTER_S and not _alive(raw):
+            _discard(raw)
+            continue
+        return raw
+    return _new_pg_connection()
+
+
+def close_pool() -> None:
+    with _pool_lock:
+        conns = [c for c, _ in _pool]
+        _pool.clear()
+    for c in conns:
+        _discard(c)
+
+
 def get_db_connection():
     if is_postgres():
         if not PSYCOPG2_AVAILABLE:
             raise RuntimeError("psycopg2 is required for PostgreSQL connections. Run 'pip install psycopg2-binary'")
-        # Handle sslmode or postgres URL prefixes
-        url = settings.DATABASE_URL.replace("postgres://", "postgresql://")
-        conn = psycopg2.connect(url, cursor_factory=psycopg2.extras.RealDictCursor)
-        conn.autocommit = False
-        return conn
+        return _PooledConnection(_checkout_pg())
     else:
         db_dir = os.path.dirname(settings.DATABASE_PATH)
         if db_dir:
