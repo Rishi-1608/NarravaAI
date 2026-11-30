@@ -20,6 +20,11 @@ Providers
   (needed for ``num_ctx``, ``keep_alive`` and ``think``, which the
   OpenAI-compatible endpoint doesn't expose).
 - **groq**: hosted model through the Groq SDK.
+- **openai**: any OpenAI-compatible API (Gemini, OpenRouter, Cerebras...),
+  skipped unless ``OPENAI_COMPAT_API_KEY`` is set.
+
+``chat_stream()`` yields a reply piece by piece; it falls back to the next
+provider only until the first piece has been produced.
 """
 from __future__ import annotations
 
@@ -300,13 +305,126 @@ def _call_ollama(messages: list[dict], temperature: float, max_tokens: int, json
 
 
 # ---------------------------------------------------------------------------
+# OpenAI-compatible provider (Gemini, OpenRouter, Cerebras, ...)
+# ---------------------------------------------------------------------------
+
+_compat_http: httpx.Client | None = None
+_compat_lock = threading.Lock()
+
+
+def _get_compat_http() -> httpx.Client:
+    global _compat_http
+    if _compat_http is None:
+        with _compat_lock:
+            if _compat_http is None:
+                _compat_http = httpx.Client(
+                    base_url=settings.OPENAI_COMPAT_BASE_URL.rstrip("/"),
+                    headers={"Authorization": f"Bearer {settings.OPENAI_COMPAT_API_KEY}"},
+                    timeout=httpx.Timeout(settings.OPENAI_COMPAT_TIMEOUT_S, connect=10.0),
+                )
+    return _compat_http
+
+
+def _compat_payload(messages, temperature, max_tokens, json_mode, stream=False) -> dict:
+    payload = {
+        "model": settings.OPENAI_COMPAT_MODEL,
+        "messages": messages,
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+    if stream:
+        payload["stream"] = True
+    return payload
+
+
+def _compat_check(resp: httpx.Response) -> None:
+    if resp.status_code == 429:
+        raise _Busy(f"rate-limited ({resp.text[:160]})")
+    resp.raise_for_status()
+
+
+def _call_compat(messages: list[dict], temperature: float, max_tokens: int, json_mode: bool, task: str | None = None) -> str:
+    resp = _get_compat_http().post("/chat/completions", json=_compat_payload(messages, temperature, max_tokens, json_mode))
+    _compat_check(resp)
+    content = ((resp.json().get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+    return _THINK_BLOCK_RE.sub("", content).strip()
+
+
+# ---------------------------------------------------------------------------
+# Streaming (chat replies)
+# ---------------------------------------------------------------------------
+
+def _stream_groq(messages, temperature, max_tokens, task=None):
+    model = _groq_candidates(task)[0]
+    stream = _get_groq().chat.completions.create(
+        model=model, messages=messages, temperature=temperature, max_tokens=max_tokens, stream=True,
+    )
+    _last_model.value = model
+    for chunk in stream:
+        if chunk.choices:
+            piece = chunk.choices[0].delta.content
+            if piece:
+                yield piece
+
+
+def _stream_ollama(messages, temperature, max_tokens, task=None):
+    payload = {
+        "model": settings.OLLAMA_MODEL,
+        "messages": messages,
+        "stream": True,
+        "keep_alive": settings.OLLAMA_KEEP_ALIVE,
+        "options": {"temperature": temperature, "num_predict": max_tokens, "num_ctx": settings.OLLAMA_NUM_CTX},
+    }
+    if settings.OLLAMA_NUM_GPU > 0:
+        payload["options"]["num_gpu"] = settings.OLLAMA_NUM_GPU
+    if not _ollama_think_unsupported:
+        payload["think"] = settings.OLLAMA_THINK
+    with _get_ollama_http().stream("POST", "/api/chat", json=payload) as resp:
+        resp.raise_for_status()
+        for line in resp.iter_lines():
+            if line.strip():
+                piece = (json.loads(line).get("message") or {}).get("content") or ""
+                if piece:
+                    yield piece
+
+
+def _stream_compat(messages, temperature, max_tokens, task=None):
+    payload = _compat_payload(messages, temperature, max_tokens, False, stream=True)
+    with _get_compat_http().stream("POST", "/chat/completions", json=payload) as resp:
+        if resp.status_code >= 400:
+            resp.read()
+            _compat_check(resp)
+        for line in resp.iter_lines():
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                break
+            choices = json.loads(data).get("choices") or []
+            piece = ((choices[0] if choices else {}).get("delta") or {}).get("content") or ""
+            if piece:
+                yield piece
+
+
+# ---------------------------------------------------------------------------
 # Routing
 # ---------------------------------------------------------------------------
 
 _PROVIDERS: dict[str, tuple[Callable[..., str], Callable[[], str]]] = {
     "groq": (_call_groq, _groq_model),
     "ollama": (_call_ollama, lambda task=None: settings.OLLAMA_MODEL),
+    "openai": (_call_compat, lambda task=None: settings.OPENAI_COMPAT_MODEL),
 }
+
+_STREAMERS = {"groq": _stream_groq, "ollama": _stream_ollama, "openai": _stream_compat}
+
+
+def _configured(name: str) -> bool:
+    if name == "openai":
+        return bool(settings.OPENAI_COMPAT_API_KEY)
+    return True
 
 
 def _provider_order(task: str | None) -> list[str]:
@@ -322,7 +440,7 @@ def _provider_order(task: str | None) -> list[str]:
         if name not in _PROVIDERS:
             logger.warning("Unknown LLM provider '%s' in config; ignoring", name)
             continue
-        if name not in order:
+        if name not in order and _configured(name):
             order.append(name)
     return order or ["groq"]
 
@@ -398,6 +516,58 @@ def warm_up_local() -> None:
         logger.info("Local model ready (%s)", settings.OLLAMA_MODEL)
     except Exception as exc:
         logger.warning("Local model warm-up skipped: %s", exc)
+
+
+def chat_stream(
+    system_prompt: str,
+    user_prompt: str,
+    temperature: float = 0.7,
+    max_tokens: int = 600,
+    task: str | None = None,
+):
+    """Yield the reply in pieces. Providers are tried in order until one
+    produces its first piece; after that a failure ends the stream (part of
+    the reply has already been shown)."""
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
+    order = _provider_order(task)
+    candidates = [p for p in order if _breaker.is_available(p)] or order
+    errors: list[str] = []
+    for name in candidates:
+        started = time.monotonic()
+        gen = _STREAMERS[name](messages, temperature, max_tokens, task)
+        try:
+            first = next(gen)
+            while not first.strip():
+                first += next(gen)
+        except StopIteration:
+            errors.append(f"{name}: empty response")
+            continue
+        except _Busy as e:
+            errors.append(f"{name}: busy ({e})")
+            continue
+        except Exception as e:
+            if not _is_rate_limit(e):
+                _breaker.record_failure(name)
+            errors.append(f"{name}: {type(e).__name__}: {e}")
+            logger.warning("LLM stream %s failed for task=%s (%s: %s); trying next", name, task, type(e).__name__, e)
+            continue
+        _breaker.record_success(name)
+        yield first
+        yield from gen
+        logger.info("LLM stream task=%s provider=%s total=%.2fs", task, name, time.monotonic() - started)
+        return
+    raise LLMError("All LLM providers failed. " + " | ".join(errors))
+
+
+def _is_rate_limit(exc: Exception) -> bool:
+    try:
+        from groq import RateLimitError
+        return isinstance(exc, RateLimitError)
+    except Exception:
+        return False
 
 
 def chat_completion(

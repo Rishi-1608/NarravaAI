@@ -15,7 +15,7 @@ class Settings(BaseSettings):
     # Bulk reading (chapter-wise extraction) rotates across models: each has its own
     # free-tier token-per-minute budget (8k), so three models ≈ 3x the throughput.
     GROQ_MODELS_BULK: str = "openai/gpt-oss-120b,qwen/qwen3.8-27b,openai/gpt-oss-20b"
-    LLM_PROVIDERS_BULK: str = "groq,ollama"
+    LLM_PROVIDERS_BULK: str = "groq,openai,ollama"
     GROQ_TIMEOUT_S: float = 30.0
 
     # --- Ollama (local models) ---
@@ -29,11 +29,23 @@ class Settings(BaseSettings):
     OLLAMA_TIMEOUT_S: float = 120.0     # first load of the model from disk is slow
     OLLAMA_CONNECT_TIMEOUT_S: float = 2.0  # fail fast when Ollama isn't running
 
+    # --- Any OpenAI-compatible API, as a second hosted provider ("openai") ---
+    # Spreads book reading over a second free quota when Groq's daily limit runs
+    # out. Skipped while OPENAI_COMPAT_API_KEY is empty. Examples:
+    #   Gemini:     https://generativelanguage.googleapis.com/v1beta/openai   gemini-2.5-flash
+    #   OpenRouter: https://openrouter.ai/api/v1                              <any model id>
+    #   Cerebras:   https://api.cerebras.ai/v1                                <model id>
+    OPENAI_COMPAT_BASE_URL: str = "https://generativelanguage.googleapis.com/v1beta/openai"
+    OPENAI_COMPAT_API_KEY: str = ""
+    OPENAI_COMPAT_MODEL: str = "gemini-2.5-flash"
+    OPENAI_COMPAT_TIMEOUT_S: float = 60.0
+
     # --- LLM provider routing (comma-separated, tried in order) ---
-    # Ollama doesn't exist on Render, so go straight to Groq there.
-    LLM_PROVIDERS: str = "groq" if os.getenv("RENDER") else "ollama,groq"
+    # Ollama doesn't exist on Render, so go straight to the hosted ones there.
+    # Providers that aren't configured ("openai" without a key) are skipped.
+    LLM_PROVIDERS: str = "groq,openai" if os.getenv("RENDER") else "ollama,groq,openai"
     # Per-task overrides; empty = use LLM_PROVIDERS.
-    LLM_PROVIDERS_EXTRACTION: str = "groq,ollama"  # needs the big model most
+    LLM_PROVIDERS_EXTRACTION: str = "groq,openai,ollama"  # needs the big model most
     LLM_PROVIDERS_CHAT: str = ""
     LLM_PROVIDERS_GROUP_CHAT: str = ""
     LLM_PROVIDERS_ROUTER: str = ""
